@@ -1,0 +1,29 @@
+{
+  "benchmark": "Multi-AI consensus",
+  "candidate_pairs": 180,
+  "profiles": 3,
+  "models": [
+    "A_tfidf",
+    "B_semantic",
+    "C_hybrid_without_graph",
+    "D_adaptive_graph_hybrid"
+  ],
+  "agreed_cases": 161,
+  "third_ai_adjudicated_cases": 19,
+  "third_ai_reviewer": [
+    "Gemini 3.1 Pro (AI Relevance Assessor)"
+  ],
+  "relevant_cases": 71,
+  "non_relevant_cases": 109,
+  "human_verified": false,
+  "ranking_policy": "Original frozen rankings",
+  "aggregation": "Macro-average across profiles",
+  "limitations": [
+    "AI-generated relevance judgments",
+    "Third reviewer assessed disagreements only",
+    "Third reviewer used more explicit relevance criteria",
+    "Only three candidate profiles",
+    "Recall restricted to evaluation candidate pool",
+    "No statistical significance claim"
+  ]
+}

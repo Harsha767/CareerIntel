@@ -20,7 +20,7 @@ GRAPH_DIR.mkdir(parents=True, exist_ok=True)
 # ============================================================
 
 SEMANTIC_MATCHES_FILE = (
-    PROCESSED_DIR / "jobs" / "jobs_semantic_matches.csv"
+    PROCESSED_DIR / "jobs" / "jobs_graph_ready_onet_mapping.csv"
 )
 
 OCCUPATION_MASTER_FILE = (
@@ -411,6 +411,7 @@ def build_occupation_nodes() -> pd.DataFrame:
 # BUILD JOB -> OCCUPATION EDGES
 # ============================================================
 
+
 def build_job_occupation_edges(
     jobs: pd.DataFrame,
     job_nodes: pd.DataFrame,
@@ -420,148 +421,181 @@ def build_job_occupation_edges(
     print()
     print("Building JOB -> OCCUPATION edges...")
 
-    title_column = first_existing_column(
-        jobs,
-        [
-            "title",
-            "job_title",
-            "normalized_title",
-        ],
+    required_columns = [
+        "job_id",
+        "onet_soc_code",
+        "match_method",
+        "mapping_score",
+        "validation_score",
+        "validation_status",
+    ]
+
+    missing = [
+        column
+        for column in required_columns
+        if column not in jobs.columns
+    ]
+
+    if missing:
+        raise ValueError(
+            f"Missing mapping columns: {missing}"
+        )
+
+    temp = jobs.copy()
+
+    # Preserve IDs from the original job dataset.
+
+    assert temp["job_id"].notna().all()
+    assert temp["job_id"].is_unique
+
+    temp["job_id"] = (
+        temp["job_id"].astype(str).str.strip()
     )
 
-    occupation_column = first_existing_column(
-        jobs,
+    assert temp["job_id"].is_unique
+
+    assert temp["validation_status"].eq(
+        "accepted"
+    ).all(), "Unvalidated mappings detected"
+
+    valid_job_ids = set(
+        job_nodes["job_id"].astype(str)
+    )
+
+    assert temp["job_id"].isin(
+        valid_job_ids
+    ).all(), "Missing job nodes"
+
+    # Use occupation codes instead of title matching.
+
+    temp["occupation_id"] = (
+        temp["onet_soc_code"].apply(clean_code)
+    )
+
+    occupation_lookup = occupations[
         [
-            "onet_occupation_title",
+            "occupation_id",
             "occupation_title",
-        ],
-    )
-
-    score_column = first_existing_column(
-        jobs,
-        [
-            "semantic_score",
-            "similarity_score",
-            "score",
-        ],
-    )
-
-    if title_column is None:
-        raise ValueError(
-            "Job title column not found."
-        )
-
-    if occupation_column is None:
-        raise ValueError(
-            "O*NET occupation title column not found."
-        )
-
-    if score_column is None:
-        raise ValueError(
-            "Semantic score column not found."
-        )
-
-    # --------------------------------------------------------
-    # Reuse the exact IDs assigned to job nodes.
-    # Exclude rows removed from job_nodes (empty titles/duplicates).
-    # --------------------------------------------------------
-
-    temp = ensure_job_ids(jobs)
-    valid_job_ids = set(job_nodes["job_id"].astype(str))
-    temp = temp[temp["job_id"].isin(valid_job_ids)].copy()
-
-    # --------------------------------------------------------
-    # Match occupation title -> occupation ID
-    # --------------------------------------------------------
-
-    occupation_lookup = (
-        occupations[
-            [
-                "occupation_id",
-                "occupation_title",
-            ]
         ]
-        .copy()
-        .rename(
-            columns={
-                "occupation_title": "onet_title",
-            }
-        )
+    ].copy()
+
+    occupation_lookup["occupation_id"] = (
+        occupation_lookup["occupation_id"]
+        .apply(clean_code)
     )
 
-    occupation_lookup["occupation_title_key"] = (
-        occupation_lookup["onet_title"]
-        .astype(str)
-        .str.lower()
-        .str.strip()
-    )
+    assert occupation_lookup[
+        "occupation_id"
+    ].is_unique
 
-    temp["occupation_title_key"] = (
-        temp[occupation_column]
-        .fillna("")
-        .astype(str)
-        .str.lower()
-        .str.strip()
+    occupation_lookup = occupation_lookup.rename(
+        columns={
+            "occupation_title": "canonical_occupation_title"
+        }
     )
 
     merged = temp.merge(
-        occupation_lookup[
-            [
-                "occupation_id",
-                "onet_title",
-                "occupation_title_key",
-            ]
-        ],
-        on="occupation_title_key",
-        how="inner",
-        suffixes=(
-            "_job",
-            "_onet",
-        ),
+        occupation_lookup,
+        on="occupation_id",
+        how="left",
+        validate="many_to_one",
+        indicator=True,
     )
 
-    # --------------------------------------------------------
-    # Build final edge table
-    # --------------------------------------------------------
+    assert len(merged) == len(temp)
+
+    assert merged["_merge"].eq(
+        "both"
+    ).all(), "Unknown occupation codes detected"
+
+    # Construct the graph edge table.
 
     edges = pd.DataFrame()
 
-    edges["job_id"] = (
-        merged["job_id"]
-        .astype(str)
-    )
+    edges["job_id"] = merged["job_id"]
 
     edges["occupation_id"] = (
         merged["occupation_id"]
-        .astype(str)
     )
 
     edges["occupation_title"] = (
-        merged["onet_title"]
-        .astype(str)
+        merged["canonical_occupation_title"]
     )
 
-    edges["semantic_score"] = pd.to_numeric(
-        merged[score_column],
+    edges["mapping_method"] = (
+        merged["match_method"]
+    )
+
+    edges["mapping_score"] = pd.to_numeric(
+        merged["mapping_score"],
         errors="coerce",
     )
 
-    edges = edges.dropna(
-        subset=["semantic_score"]
+    edges["validation_score"] = pd.to_numeric(
+        merged["validation_score"],
+        errors="coerce",
     )
 
-    edges["semantic_score"] = (
-        edges["semantic_score"]
-        .clip(0.0, 1.0)
+    # Preserve actual semantic scores only for
+    # mappings produced by the semantic engine.
+
+    if "semantic_score" in merged.columns:
+
+        edges["semantic_score"] = pd.to_numeric(
+            merged["semantic_score"],
+            errors="coerce",
+        )
+
+        edges.loc[
+            edges["mapping_method"] != "semantic_title",
+            "semantic_score",
+        ] = float("nan")
+
+    else:
+
+        edges["semantic_score"] = float("nan")
+
+    # Integrity checks.
+
+    assert len(edges) == len(jobs)
+
+    assert edges["job_id"].is_unique
+
+    assert edges["occupation_id"].notna().all()
+
+    assert edges["mapping_score"].between(
+        0, 1
+    ).all()
+
+    assert edges["validation_score"].between(
+        0, 1
+    ).all()
+
+    assert edges["mapping_method"].isin(
+        [
+            "exact_title",
+            "fuzzy_title",
+            "semantic_title",
+        ]
+    ).all()
+
+    semantic_mask = (
+        edges["mapping_method"] == "semantic_title"
     )
 
-    edges = edges.drop_duplicates(
-        subset=[
-            "job_id",
-            "occupation_id",
-        ],
-        keep="first",
-    )
+    assert edges.loc[
+        semantic_mask,
+        "semantic_score",
+    ].between(0, 1).all()
+
+    assert edges.loc[
+        ~semantic_mask,
+        "semantic_score",
+    ].isna().all()
+
+    edges = edges.sort_values(
+        "job_id"
+    ).reset_index(drop=True)
 
     edges.to_csv(
         JOB_OCCUPATION_EDGES_FILE,
@@ -569,16 +603,25 @@ def build_job_occupation_edges(
     )
 
     print(
-        f"Job -> occupation edges: "
-        f"{len(edges):,}"
+        f"Job -> occupation edges: {len(edges):,}"
     )
+
+    print("\nMapping methods:")
+
+    print(
+        edges["mapping_method"]
+        .value_counts()
+        .to_string()
+    )
+
+    print("\nDuplicate job IDs: 0")
+    print("Occupation code alignment: PASS")
 
     print(
         f"Saved: {JOB_OCCUPATION_EDGES_FILE}"
     )
 
     return edges
-
 
 # ============================================================
 # LOAD O*NET ESSENTIAL, TRANSFERABLE AND SOFTWARE SKILLS
@@ -1119,6 +1162,7 @@ def run_quality_checks(
 # SAMPLE OUTPUT
 # ============================================================
 
+
 def print_samples(
     job_occupation_edges: pd.DataFrame,
     occupation_skill_edges: pd.DataFrame,
@@ -1136,7 +1180,9 @@ def print_samples(
                     "job_id",
                     "occupation_id",
                     "occupation_title",
-                    "semantic_score",
+                    "mapping_method",
+                    "mapping_score",
+                    "validation_score",
                 ]
             ]
             .head(10)
@@ -1161,7 +1207,6 @@ def print_samples(
             .head(15)
             .to_string(index=False)
         )
-
 
 # ============================================================
 # GRAPH SUMMARY

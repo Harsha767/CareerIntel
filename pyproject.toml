@@ -1,3 +1,4 @@
+
 [project]
 name = "careerintel"
 version = "0.1.0"
@@ -8,7 +9,7 @@ requires-python = ">=3.10"
 where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = [".", "src"]
 testpaths = ["tests"]
 
 [tool.ruff]

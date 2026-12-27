@@ -92,6 +92,182 @@ def get_top_values(data, column, limit=10):
     ]
 
 
+
+# ==========================================
+# MARKET METADATA NORMALIZATION
+# ==========================================
+
+COUNTRY_ALIASES = {
+    "usa": "United States",
+    "us": "United States",
+    "u.s.": "United States",
+    "u.s.a.": "United States",
+    "united states": "United States",
+    "united states of america": "United States",
+    "uk": "United Kingdom",
+    "u.k.": "United Kingdom",
+    "united kingdom": "United Kingdom",
+}
+
+NON_CITY_VALUES = {
+    "remote",
+    "hybrid",
+    "on-site",
+    "onsite",
+    "nationwide",
+    "worldwide",
+    "multiple locations",
+    "united states",
+    "united kingdom",
+    "usa",
+    "us",
+    "uk",
+}
+
+MISSING_VALUES = {
+    "", "nan", "none", "null", "n/a",
+    "unknown", "not specified", "[]", "{}"
+}
+
+
+def clean_metadata(value):
+    value = clean_value(value)
+
+    if value.casefold() in MISSING_VALUES:
+        return ""
+
+    return value
+
+
+def normalize_country(value):
+    value = clean_metadata(value)
+
+    return COUNTRY_ALIASES.get(
+        value.casefold(),
+        value
+    )
+
+
+def counter_to_records(counter, limit=10):
+    ranked = sorted(
+        counter.items(),
+        key=lambda item: (-item[1], item[0].casefold())
+    )
+
+    return [
+        {"name": str(name), "count": int(count)}
+        for name, count in ranked[:limit]
+    ]
+
+
+def get_top_locations(data, limit=10):
+    if "city" not in data.columns:
+        return []
+
+    counter = Counter()
+
+    countries = (
+        data["country"]
+        if "country" in data.columns
+        else [""] * len(data)
+    )
+
+    for city, country in zip(data["city"], countries):
+        city = clean_metadata(city)
+        country = normalize_country(country)
+
+        if not city:
+            continue
+
+        if city.casefold() in NON_CITY_VALUES:
+            continue
+
+        if country and city.casefold() == country.casefold():
+            continue
+
+        location = (
+            f"{city}, {country}"
+            if country
+            else city
+        )
+
+        counter[location] += 1
+
+    return counter_to_records(counter, limit)
+
+
+def get_top_countries(data, limit=10):
+    if "country" not in data.columns:
+        return []
+
+    counter = Counter()
+
+    for value in data["country"]:
+        country = normalize_country(value)
+
+        if country:
+            counter[country] += 1
+
+    return counter_to_records(counter, limit)
+
+
+def get_metadata_coverage(data, column):
+    total = len(data)
+
+    available = (
+        sum(bool(clean_metadata(value)) for value in data[column])
+        if column in data.columns
+        else 0
+    )
+
+    return {
+        "available": int(available),
+        "missing": int(total - available),
+        "coverage_percentage": round(
+            available / total * 100, 2
+        ) if total else 0.0
+    }
+
+
+def get_employment_types(data, limit=8):
+    if "employment_type" not in data.columns:
+        return []
+
+    aliases = {
+        "full-time": "Full-time",
+        "full time": "Full-time",
+        "part-time": "Part-time",
+        "part time": "Part-time",
+        "contract": "Contract",
+        "intern": "Internship",
+        "internship": "Internship",
+        "freelance": "Freelance",
+        "temporary": "Temporary",
+    }
+
+    counter = Counter()
+
+    for value in data["employment_type"]:
+        value = clean_metadata(value)
+
+        if not value:
+            continue
+
+        categories = set()
+
+        for item in value.replace("|", ",").replace(";", ",").split(","):
+            item = clean_metadata(item)
+
+            if item:
+                categories.add(
+                    aliases.get(item.casefold(), item)
+                )
+
+        counter.update(categories)
+
+    return counter_to_records(counter, limit)
+
+
 @router.get("/market-insights")
 def get_market_insights():
     try:
@@ -101,7 +277,7 @@ def get_market_insights():
                 detail="Processed jobs dataset was not found."
             )
 
-        data = pd.read_csv(DATA_FILE)
+        data = pd.read_csv(DATA_FILE, low_memory=False)
 
         if data.empty:
             raise HTTPException(
@@ -149,6 +325,45 @@ def get_market_insights():
             "status": "success",
             "total_jobs": int(len(data)),
 
+            "top_locations": get_top_locations(data, 10),
+
+            "locations": get_top_locations(data, 10),
+
+            "countries": get_top_countries(data, 10),
+
+            "metadata_coverage": {
+                column: get_metadata_coverage(data, column)
+                for column in [
+                    "industry",
+                    "city",
+                    "country",
+                    "location_resolved",
+                    "locations",
+                    "work_model",
+                    "employment_type",
+                    "experience_level",
+                ]
+            },
+
+            "data_notes": {
+                "industry": (
+                    "Industry statistics include only jobs "
+                    "with available industry metadata."
+                ),
+                "locations": (
+                    "Locations use recorded city and country "
+                    "values, excluding known non-city labels."
+                ),
+                "employment_types": (
+                    "Jobs with multiple employment types may "
+                    "contribute to more than one category."
+                ),
+                "scope": (
+                    "Statistics describe the processed dataset, "
+                    "not the entire labor market."
+                ),
+            },
+
             "top_skills": top_skills,
 
             "industries": get_top_values(
@@ -167,8 +382,8 @@ def get_market_insights():
                 data, "work_model", 8
             ),
 
-            "employment_types": get_top_values(
-                data, "employment_type", 8
+            "employment_types": get_employment_types(
+                data, 8
             )
         }
 

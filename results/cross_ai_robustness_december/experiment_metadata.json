@@ -1,0 +1,30 @@
+{
+  "experiment": "Cross-AI robustness evaluation",
+  "candidate_pairs": 180,
+  "profiles": 3,
+  "models": [
+    "A_tfidf",
+    "B_semantic",
+    "C_hybrid_without_graph",
+    "D_adaptive_graph_hybrid"
+  ],
+  "reviewers": {
+    "ChatGPT": [
+      "ChatGPT_AI_provisional"
+    ],
+    "Second_AI": [
+      "Claude Sonnet 5.6 (claude-sonnet-5-6) - AI review"
+    ]
+  },
+  "ranking_policy": "Frozen December rankings reused unchanged",
+  "aggregation": "Macro-average across profiles",
+  "human_verified": false,
+  "limitations": [
+    "Both relevance assessments are AI-generated",
+    "Reviewer agreement is not ground-truth accuracy",
+    "Second AI identity is self-reported",
+    "Only three candidate profiles",
+    "Recall is restricted to the candidate pool",
+    "No statistical significance claim"
+  ]
+}

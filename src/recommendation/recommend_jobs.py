@@ -24,6 +24,8 @@ import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from src.recommendation.experience_analyzer import analyze_experience
+
 
 # =========================================================
 # 1. CONFIGURATION
@@ -66,22 +68,80 @@ def clean(value: Any) -> str:
     return re.sub(r"\s+", " ", str(value)).strip()
 
 
+
 def normalize_skill(skill: Any) -> str:
     value = clean(skill).casefold()
 
+    value = re.sub(
+        r"[\u2010-\u2015\u2212]",
+        "-",
+        value,
+    )
+
+    value = re.sub(r"\s+", " ", value).strip()
+
     aliases = {
+        # Programming languages
+        "py": "python",
+        "python3": "python",
+        "python 3": "python",
+        "js": "javascript",
+        "ts": "typescript",
+
+        # Databases
+        "structured query language": "sql",
+        "postgres": "postgresql",
+        "mongo db": "mongodb",
+
+        # Machine learning
+        "ml": "machine learning",
+        "dl": "deep learning",
+        "ai": "artificial intelligence",
+        "nlp": "natural language processing",
+        "genai": "generative ai",
+        "gen ai": "generative ai",
+        "large language models": "llm",
+        "large language model": "llm",
+        "llms": "llm",
+
+        # Python libraries
         "scikit learn": "scikit-learn",
         "sklearn": "scikit-learn",
-        "py": "python",
-        "structured query language": "sql",
-        "ml": "machine learning",
+        "scikit_learn": "scikit-learn",
+        "tensor flow": "tensorflow",
+        "py torch": "pytorch",
+        "np": "numpy",
+
+        # Data analytics
         "data visualisation": "data visualization",
+        "data modelling": "data modeling",
+        "predictive modelling": "predictive modeling",
+        "statistical modelling": "statistical modeling",
+        "exploratory data analysis": "eda",
+
+        # Business intelligence
         "powerbi": "power bi",
+        "power-bi": "power bi",
+        "microsoft power bi": "power bi",
         "ms excel": "excel",
+        "microsoft excel": "excel",
+
+        # Cloud platforms
+        "amazon web services": "aws",
+        "google cloud platform": "gcp",
+        "google cloud": "gcp",
+        "microsoft azure": "azure",
+
+        # Development tools
+        "reactjs": "react",
+        "react.js": "react",
+        "nodejs": "node.js",
+        "node js": "node.js",
+        "fast api": "fastapi",
+        "apache spark": "spark",
     }
 
     return aliases.get(value, value)
-
 
 def parse_skills(value: Any) -> set[str]:
     if value is None:
@@ -214,6 +274,7 @@ def calculate_experience_match(
     return compatibility.get(candidate, {}).get(job, 0.5)
 
 
+
 def filter_by_experience(
     jobs: pd.DataFrame,
     candidate_experience: str,
@@ -222,34 +283,39 @@ def filter_by_experience(
     if classify_experience(candidate_experience) != "entry":
         return jobs.copy()
 
-    levels = jobs["experience_level"].fillna("").map(
-        classify_experience
-    )
+    filtered = jobs.copy()
 
-    titles = jobs["title"].fillna("").astype(str)
+    analyses = [
+        analyze_experience(
+            title=row.get("title", ""),
+            experience_level=row.get("experience_level", ""),
+            numeric_years=row.get("years_experience_numeric"),
+            minimum_qualifications=row.get(
+                "minimum_qualifications", ""
+            ),
+            job_description=row.get("job_description", ""),
+        )
+        for _, row in filtered.iterrows()
+    ]
 
-    entry_title = titles.str.contains(
-        r"\b(?:fresher|entry[\s-]?level|junior|jr\.?|"
-        r"intern|internship|graduate|trainee|co[ -]?op|"
-        r"working student)\b",
-        case=False,
-        regex=True,
-    )
+    filtered["inferred_experience_years"] = [
+        item["required_years"] for item in analyses
+    ]
 
-    senior_title = titles.str.contains(
-        r"\b(?:senior|sr\.?|lead|manager|director|"
-        r"executive|principal|head|chief|vp|"
-        r"vice president)\b",
-        case=False,
-        regex=True,
-    )
+    filtered["experience_category"] = [
+        item["category"] for item in analyses
+    ]
 
-    eligible = (
-        (levels == "entry")
-        | ((levels == "unknown") & entry_title)
-    ) & ~senior_title
+    filtered["experience_source"] = [
+        item["source"] for item in analyses
+    ]
 
-    return jobs.loc[eligible].copy()
+    eligible = [
+        item["eligible"] for item in analyses
+    ]
+
+    return filtered.loc[eligible].copy()
+
 
 
 # =========================================================
@@ -909,8 +975,17 @@ def recommend_jobs(
             jobs["search_text"]
         )
 
+        enhanced_profile = " ".join(
+            part for part in [
+                profile.strip(),
+                target_role,
+                " ".join(sorted(user_skills)),
+            ]
+            if part
+        )
+
         profile_vector = vectorizer.transform(
-            [profile.strip()]
+            [enhanced_profile]
         )
 
     except ValueError as exc:
@@ -998,7 +1073,10 @@ def recommend_jobs(
                 experience_level,
                 level,
             )
-            for level in jobs["experience_level"]
+            for level in jobs.get(
+                "experience_category",
+                 jobs["experience_level"]
+)
         ]
 
     else:

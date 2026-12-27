@@ -1,0 +1,5 @@
+user_id,pairs,agreed,disagreed,agreement_percent,cohens_kappa,chatgpt_relevant,second_ai_relevant,both_negative,both_positive,chatgpt_only_positive,second_ai_only_positive
+DA001,60,58,2,96.66666666666667,0.9283154121863799,23,21,37,21,2,0
+DS001,60,45,15,75.0,0.42893401015228416,14,23,34,11,3,12
+ML001,60,58,2,96.66666666666667,0.9331103678929766,29,27,31,27,2,0
+OVERALL,180,161,19,89.44444444444444,0.7762951334379907,66,71,102,59,7,12

@@ -1,13 +1,3 @@
-.venv/
-__pycache__/
-.ipynb_checkpoints/
-data/raw/*
-data/interim/*
-data/processed/*
-!data/*/.gitkeep
-mlruns/
-*.pyc
-.env
 
 # macOS
 .DS_Store
@@ -17,34 +7,97 @@ mlruns/
 .env.*
 !.env.example
 
-# Virtual environments and Python cache
+# Python virtual environments
 .venv/
+venv/
+
+# Python cache and testing artifacts
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Raw and generated datasets
+data/raw/*
+data/interim/*
+data/processed/*
+
+!data/raw/.gitkeep
+!data/interim/.gitkeep
+!data/processed/.gitkeep
 
 # Large external datasets
 data/external/onet/
 
-# Generated data and model artifacts
-data/raw/*
-data/interim/*
-data/processed/*
-!data/raw/.gitkeep
-!data/interim/.gitkeep
-!data/processed/.gitkeep
+# Generated model and embedding artifacts
 *.npy
 *.pt
 *.pth
 *.joblib
 *.pkl
 
-# Jupyter checkpoints
-.ipynb_checkpoints/
+# Local SQLite databases
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Frontend dependencies and build output
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Experiment tracking
+mlruns/
 
 # Logs
 *.log
 
-# Local backup files
+# Local backups
 backups/
-src/recommendation/*.bak
-src/recommendation/*_backup.py
+*.bak
+*_backup.py
+
+# Combined research figure previews
+results/**/figure_preview.jpg
+results/**/consensus_figure_preview.jpg
+
+
+# Detailed research records retained locally
+results/cross_ai_robustness_december/disagreement_cases.csv
+results/consensus_evaluation_december_reproduced/december_relevance_consensus.csv
+
+# Detailed rankings pending redistribution review
+results/four_model_comparison_december/ranked_candidates.csv
+results/four_model_comparison_december/component_scores.csv
+# Historical detailed research records
+results/baseline_evaluation/tfidf_ranked_recommendations.csv
+results/hybrid_evaluation/hybrid_ranked_recommendations.csv
+results/ranking_diagnostics/labelled_rankings.csv
+results/ranking_diagnostics/missing_reviewed_pairs.csv
+results/reviewed_model_comparison/ranked_recommendations.csv
+results/sample_recommendations.csv
+results/semantic_evaluation/semantic_ranked_recommendations.csv
+results/semantic_recommendations.csv
+results/skill_gap_report.csv
+results/skill_gap_report.json
+results/three_model_comparison/ranked_candidates.csv
+results/three_model_comparison_graph_enabled/ranked_candidates.csv
+results/three_model_comparison_graph_v2/evaluation_job_occupation_matches.csv
+results/three_model_comparison_graph_v2/ranked_candidates.csv
+results/three_model_comparison_graph_v3/evaluation_job_occupation_matches.csv
+results/three_model_comparison_graph_v3/ranked_candidates.csv
+results/three_model_comparison_graph_validated/evaluation_job_occupation_matches.csv
+results/three_model_comparison_graph_validated/ranked_candidates.csv
+results/top10_audit/top10_candidates_audited.csv
+
+# Private academic report
+/docs/CareerIntel_V1_Revised_Report.pdf

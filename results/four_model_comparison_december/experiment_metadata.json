@@ -1,0 +1,41 @@
+{
+  "experiment": "December four-model comparison",
+  "benchmark": "data/processed/evaluation/december_relevance_review_ai_provisional.csv",
+  "profiles": 3,
+  "evaluation_pairs": 180,
+  "production_jobs": 9764,
+  "label_source": "ChatGPT_AI_provisional",
+  "human_verified": false,
+  "evaluation_type": "controlled_candidate_ranking",
+  "tfidf_fit": "full_production_corpus",
+  "graph_mapping": "production_stable_job_ids",
+  "production_filters_applied": false,
+  "tie_breaker": "job_id_ascending",
+  "recall_scope": "labeled_candidate_pool",
+  "weights": {
+    "semantic": 0.45,
+    "direct_skill": 0.25,
+    "tfidf": 0.15,
+    "graph": 0.15
+  },
+  "integrity_checks": {
+    "720 ranked model-job pairs": true,
+    "180 component records": true,
+    "12 profile-model metric records": true,
+    "4 model summaries": true,
+    "3 graph coverage records": true,
+    "No duplicate model-profile-job pairs": true,
+    "All models evaluate 60 jobs per profile": true,
+    "All metric values are finite": true,
+    "All metrics between zero and one": true,
+    "Graph fallback equals non-graph hybrid": true
+  },
+  "limitations": [
+    "AI-generated provisional relevance labels",
+    "Only three candidate profiles",
+    "Heuristically sampled candidate pool",
+    "Limited knowledge graph coverage",
+    "Production search text does not explicitly include full job descriptions",
+    "Not an end-to-end production API evaluation"
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "benchmark": "Multi-AI consensus",
+  "candidate_pairs": 180,
+  "profiles": 3,
+  "models": [
+    "A_tfidf",
+    "B_semantic",
+    "C_hybrid_without_graph",
+    "D_adaptive_graph_hybrid"
+  ],
+  "agreed_cases": 161,
+  "third_ai_adjudicated_cases": 19,
+  "third_ai_reviewer": [
+    "Gemini 3.1 Pro (AI Relevance Assessor)"
+  ],
+  "relevant_cases": 71,
+  "non_relevant_cases": 109,
+  "human_verified": false,
+  "ranking_policy": "Original frozen rankings",
+  "aggregation": "Macro-average across profiles",
+  "reproduction": {
+    "consensus_labels_reproduced": 180,
+    "metric_tables_reproduced": 3,
+    "metric_comparison_atol": 5e-05,
+    "validation_checks_passed": 12,
+    "validation_checks_total": 12,
+    "original_inputs_unchanged": true
+  },
+  "input_sha256": {
+    "data/processed/evaluation/december_blind_relevance_review.csv": "62605dcd34d47330c11cc16fc7ddbdbd8a8148ee0e3a3c723fec55425ba1623d",
+    "data/processed/evaluation/december_relevance_review_ai_provisional.csv": "6d817cbbe198213afae28b4f5baa4dcd9a85307e046e05bdcd7b1db3ab2985d7",
+    "data/processed/evaluation/december_relevance_review_ai2_validated.csv": "c035cd897db61f29c4357de4a8c932a6327a771038ff72709aa781e5c7a5b9e8",
+    "data/processed/evaluation/december_blind_adjudication_19.csv": "562a266e8cb65fcada458ce6ce260b06a7f39a39a4506eaa7d794d8d791f6f24",
+    "data/processed/evaluation/december_adjudication_third_ai.csv": "8b8b9ad7338702586d62f65374986708e93b4ebf4ef9ba37dbe2c9244a598bb5",
+    "data/processed/evaluation/december_relevance_consensus.csv": "c9a89bcd275afac7b69a6bcd05caace27db956b3a49af690de28a8ebc826a8bf",
+    "results/four_model_comparison_december/ranked_candidates.csv": "2961260394cdb0e13fd0e8a64ac9c08d375c33d477afd934dbc59cf624453a68",
+    "results/consensus_evaluation_december/metrics_by_profile.csv": "db97008030d53d88662c6aa131e23441f5e6b25bf74b404c67d9be364c4a355c",
+    "results/consensus_evaluation_december/model_comparison_summary.csv": "02107a6a66ecf32ad8d184ff75eaaa87d1b19b42431ed2d64efa5b13e9a91819",
+    "results/consensus_evaluation_december/graph_ablation_results.csv": "2ad265e91b753b88cb23dbce8831a7b2ed16ea4ae6a9352155ffc765c57c4017"
+  },
+  "limitations": [
+    "AI-generated relevance judgments",
+    "AI reviewer identities are self-reported",
+    "Third reviewer assessed disagreements only",
+    "Third reviewer used more explicit relevance criteria",
+    "Only three candidate profiles",
+    "Recall restricted to evaluation candidate pool",
+    "No statistical significance claim"
+  ]
+}

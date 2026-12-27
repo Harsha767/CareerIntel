@@ -1,14 +1,18 @@
+
 """
-CareerIntel: Hybrid semantic job recommendation engine.
+CareerIntel: Adaptive Hybrid Job Recommendation Engine.
 
 Features:
 1. Transformer-based semantic similarity.
-2. Robust skill parsing and normalization.
-3. Explicit profile-to-job skill matching.
-4. Hybrid recommendation scoring.
-5. Cached job embeddings.
-6. Duplicate recommendation removal.
-7. Recommendation validation and CSV export.
+2. TF-IDF content similarity.
+3. Technical skill matching.
+4. Knowledge graph skill matching.
+5. Experience-aware filtering.
+6. Target-role filtering.
+7. Cached job embeddings.
+8. Adaptive hybrid scoring.
+9. Duplicate recommendation removal.
+10. Recommendation validation and CSV export.
 """
 
 import ast
@@ -17,8 +21,18 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
 from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
+from sklearn.feature_extraction.text import TfidfVectorizer
+
+from src.recommendation.recommend_jobs import (
+    normalize_skill as normalize_technical_skill,
+    parse_skills as parse_technical_skills,
+    filter_by_experience,
+    filter_by_target_role,
+)
+
 
 # ============================================================
 # 1. PROJECT CONFIGURATION
@@ -39,7 +53,7 @@ SEMANTIC_MATCHES_FILE = (
     / "data"
     / "processed"
     / "jobs"
-    / "jobs_semantic_matches.csv"
+    / "jobs_graph_ready_onet_mapping.csv"
 )
 
 OUTPUT_DIR = ROOT / "results"
@@ -57,18 +71,29 @@ CACHE_DIR.mkdir(parents=True, exist_ok=True)
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 
 # Hybrid recommendation weights.
-# Hybrid recommendation weights.
-SEMANTIC_WEIGHT = 0.68
-SKILL_WEIGHT = 0.17
+
+SEMANTIC_WEIGHT = 0.45
+SKILL_WEIGHT = 0.25
+TFIDF_WEIGHT = 0.15
 GRAPH_WEIGHT = 0.15
 
 # Knowledge graph files.
-GRAPH_DIR = ROOT / "data" / "processed" / "knowledge_graph"
 
-JOB_OCCUPATION_FILE = GRAPH_DIR / "job_occupation_edges.csv"
-OCCUPATION_SKILL_FILE = GRAPH_DIR / "occupation_skill_edges.csv"
+GRAPH_DIR = (
+    ROOT
+    / "data"
+    / "processed"
+    / "knowledge_graph"
+)
 
-# Graph skill category weights.
+JOB_OCCUPATION_FILE = (
+    GRAPH_DIR / "job_occupation_edges.csv"
+)
+
+OCCUPATION_SKILL_FILE = (
+    GRAPH_DIR / "occupation_skill_edges.csv"
+)
+
 GRAPH_SKILL_WEIGHTS = {
     "ESSENTIAL_SKILL": 1.0,
     "TRANSFERABLE_SKILL": 0.7,
@@ -76,6 +101,7 @@ GRAPH_SKILL_WEIGHTS = {
 }
 
 # Initialize the transformer model.
+
 MODEL = SentenceTransformer(MODEL_NAME)
 
 
@@ -92,18 +118,21 @@ def clean(value):
     try:
         if pd.isna(value):
             return ""
+
     except (TypeError, ValueError):
         pass
 
     text = str(value).strip()
 
-    # Convert Python-style lists into readable text.
     if text.startswith("[") and text.endswith("]"):
+
         try:
             parsed = ast.literal_eval(text)
 
             if isinstance(parsed, (list, tuple, set)):
-                text = " ".join(str(item) for item in parsed)
+                text = " ".join(
+                    str(item) for item in parsed
+                )
 
         except (ValueError, SyntaxError):
             pass
@@ -112,7 +141,7 @@ def clean(value):
 
 
 # ============================================================
-# 3. SKILL NORMALIZATION
+# 3. KNOWLEDGE GRAPH SKILL NORMALIZATION
 # ============================================================
 
 SKILL_ALIASES = {
@@ -138,7 +167,7 @@ SKILL_ALIASES = {
 
 
 def normalize_skill(skill):
-    """Normalize skill capitalization and common aliases."""
+    """Normalize skills for knowledge graph matching."""
 
     text = clean(skill).casefold()
 
@@ -148,76 +177,58 @@ def normalize_skill(skill):
 
 
 def normalize_skill_set(skills):
-    """Normalize an iterable of individual skills."""
+    """Normalize an iterable of graph skills."""
 
     return {
-        normalize_skill(skill)
+        normalized
         for skill in skills
-        if normalize_skill(skill)
+        if (normalized := normalize_skill(skill))
     }
 
 
 # ============================================================
-# 4. ROBUST SKILL PARSING
+# 4. ROBUST GRAPH SKILL PARSING
 # ============================================================
 
 def parse_skills(value, candidate_skills=None):
     """
-    Parse skills from different dataset formats.
-
-    Supported formats:
-    - Python-style lists stored in CSV cells.
-    - Comma-separated skills.
-    - Semicolon-separated skills.
-    - Pipe-separated skills.
-    - Space-separated normalized skill strings.
-
-    For space-separated text, candidate_skills allows matching
-    complete skill phrases without splitting multiword skills.
+    Parse skills from structured lists, delimited strings,
+    or space-separated skill phrases.
     """
 
-    text = clean(value)
-
-    if not text:
+    if value is None:
         return set()
 
-    # --------------------------------------------------------
-    # Case 1: Skills stored as a Python-style list.
-    # Example:
-    # "['Python', 'Machine Learning', 'SQL']"
-    # --------------------------------------------------------
+    if isinstance(value, (list, tuple, set)):
+        return normalize_skill_set(value)
+
+    text = str(value).strip()
+
+    if not text or text.casefold() in {"nan", "none"}:
+        return set()
 
     try:
         parsed = ast.literal_eval(text)
+
     except (ValueError, SyntaxError):
         parsed = None
 
     if isinstance(parsed, (list, tuple, set)):
         return normalize_skill_set(parsed)
 
-    # --------------------------------------------------------
-    # Case 2: Delimited skill strings.
-    # Example:
-    # "Python, SQL, Machine Learning"
-    # --------------------------------------------------------
+    if isinstance(parsed, str):
+        text = parsed
 
     if re.search(r"[,;|]", text):
-        items = re.split(r"[,;|]", text)
-        return normalize_skill_set(items)
 
-    # --------------------------------------------------------
-    # Case 3: Space-separated normalized skill strings.
-    #
-    # Example:
-    # "data visualization pandas python scikit-learn sql"
-    #
-    # Match complete candidate skill phrases against the text.
-    # This preserves phrases such as "data visualization".
-    # --------------------------------------------------------
+        items = re.split(r"[,;|]", text)
+
+        return normalize_skill_set(items)
 
     normalized_text = normalize_skill(text)
 
     if candidate_skills:
+
         matched = set()
 
         normalized_candidates = normalize_skill_set(
@@ -225,7 +236,7 @@ def parse_skills(value, candidate_skills=None):
         )
 
         for skill in normalized_candidates:
-            # Match complete phrases, not partial words.
+
             pattern = (
                 r"(?<!\w)"
                 + re.escape(skill)
@@ -237,9 +248,11 @@ def parse_skills(value, candidate_skills=None):
 
         return matched
 
-    # Without a candidate vocabulary, preserve the text as
-    # one phrase rather than pretending each word is a skill.
-    return {normalized_text}
+    return (
+        {normalized_text}
+        if normalized_text
+        else set()
+    )
 
 
 # ============================================================
@@ -250,6 +263,7 @@ def load_jobs():
     """Load, clean, and prepare job records."""
 
     if not DATA_FILE.exists():
+
         raise FileNotFoundError(
             f"\nJob dataset not found:\n{DATA_FILE}\n\n"
             "Make sure jobs_with_normalized_skills.csv "
@@ -263,11 +277,28 @@ def load_jobs():
         low_memory=False,
     )
 
-    required_columns = {"title", "job_text"}
 
-    missing_columns = required_columns - set(jobs.columns)
+    jobs["job_id"] = [
+        f"job_{index + 1:06d}"
+        for index in range(len(jobs))
+    ]
+
+    assert jobs["job_id"].is_unique, (
+        "Duplicate source job IDs"
+    )
+
+
+    required_columns = {
+        "title",
+        "job_text",
+    }
+
+    missing_columns = (
+        required_columns - set(jobs.columns)
+    )
 
     if missing_columns:
+
         raise ValueError(
             "Dataset is missing required columns: "
             f"{sorted(missing_columns)}"
@@ -275,9 +306,7 @@ def load_jobs():
 
     jobs = jobs.copy()
 
-    # --------------------------------------------------------
-    # Clean relevant columns.
-    # --------------------------------------------------------
+    # Clean relevant text columns.
 
     text_columns = [
         "title",
@@ -294,14 +323,33 @@ def load_jobs():
     ]
 
     for column in text_columns:
+
         if column not in jobs.columns:
             jobs[column] = ""
 
-        jobs[column] = jobs[column].map(clean)
+        if column in {
+            "normalized_skills",
+            "parsed_skills",
+            "skills_required",
+        }:
 
-    # --------------------------------------------------------
+            jobs[column] = (
+                jobs[column]
+                .fillna("")
+                .astype(str)
+            )
+
+        else:
+
+            jobs[column] = jobs[column].map(clean)
+
+    if "company_name" not in jobs.columns:
+        jobs["company_name"] = ""
+
+    if "normalized_title" not in jobs.columns:
+        jobs["normalized_title"] = jobs["title"]
+
     # Select the best available skill source.
-    # --------------------------------------------------------
 
     jobs["normalized_skills"] = jobs.apply(
         lambda row: (
@@ -312,9 +360,8 @@ def load_jobs():
         axis=1,
     )
 
-    # --------------------------------------------------------
     # Build searchable job text.
-    # --------------------------------------------------------
+    # Preserve the existing embedding text format.
 
     searchable_columns = [
         "title",
@@ -336,17 +383,19 @@ def load_jobs():
         .str.strip()
     )
 
-    # Remove records without searchable text.
     jobs = jobs[
         jobs["search_text"].ne("")
     ].reset_index(drop=True)
 
     if jobs.empty:
+
         raise ValueError(
             "No searchable jobs remain after preprocessing."
         )
 
-    print(f"Searchable jobs loaded: {len(jobs):,}")
+    print(
+        f"Searchable jobs loaded: {len(jobs):,}"
+    )
 
     return jobs
 
@@ -362,19 +411,22 @@ def get_job_embeddings(jobs):
     Recompute embeddings if the job text has changed.
     """
 
-    embedding_file = CACHE_DIR / "job_embeddings.npy"
+    embedding_file = (
+        CACHE_DIR / "job_embeddings.npy"
+    )
 
-    text_file = CACHE_DIR / "job_embedding_texts.csv"
+    text_file = (
+        CACHE_DIR / "job_embedding_texts.csv"
+    )
 
     current_texts = jobs["search_text"].tolist()
 
-    # --------------------------------------------------------
-    # Check whether the cache is valid.
-    # --------------------------------------------------------
+    # Validate the existing embedding cache.
 
     if embedding_file.exists() and text_file.exists():
 
         try:
+
             cached_texts = (
                 pd.read_csv(text_file)["search_text"]
                 .fillna("")
@@ -383,9 +435,21 @@ def get_job_embeddings(jobs):
 
             if cached_texts == current_texts:
 
-                embeddings = np.load(embedding_file)
+                embeddings = np.load(
+                    embedding_file,
+                    allow_pickle=False,
+                )
 
-                if embeddings.shape[0] == len(jobs):
+                expected_dimension = (
+                    MODEL.get_sentence_embedding_dimension()
+                )
+
+                if (
+                    embeddings.ndim == 2
+                    and embeddings.shape[0] == len(jobs)
+                    and embeddings.shape[1] == expected_dimension
+                    and np.isfinite(embeddings).all()
+                ):
 
                     print("Using cached job embeddings.")
 
@@ -396,11 +460,12 @@ def get_job_embeddings(jobs):
             ValueError,
             KeyError,
         ):
-            print("Existing embedding cache is invalid.")
 
-    # --------------------------------------------------------
-    # Generate fresh embeddings.
-    # --------------------------------------------------------
+            print(
+                "Existing embedding cache is invalid."
+            )
+
+    # Generate fresh embeddings when required.
 
     print(
         f"Generating embeddings for {len(jobs):,} jobs..."
@@ -416,7 +481,6 @@ def get_job_embeddings(jobs):
         normalize_embeddings=True,
     )
 
-    # Save embeddings and their corresponding source text.
     np.save(
         embedding_file,
         embeddings,
@@ -429,13 +493,15 @@ def get_job_embeddings(jobs):
         index=False,
     )
 
-    print(f"Embeddings cached at: {embedding_file}")
+    print(
+        f"Embeddings cached at: {embedding_file}"
+    )
 
     return embeddings
 
 
 # ============================================================
-# 7. SKILL MATCHING
+# 7. DIRECT TECHNICAL SKILL MATCHING
 # ============================================================
 
 def calculate_skill_matches(
@@ -443,52 +509,49 @@ def calculate_skill_matches(
     user_skills,
 ):
     """
-    Calculate profile skill coverage for every job.
+    Calculate direct technical skill coverage.
 
     Coverage =
-        Number of matching profile skills
-        ---------------------------------
-        Total number of profile skills
-
-    Example:
-        Profile skills: Python, SQL, Pandas, Statistics
-
-        Job skills: Python, SQL
-
-        Coverage = 2 / 4 = 0.50
+        Number of matching candidate skills
+        divided by total candidate skills.
     """
 
     coverage_scores = []
+
     matching_skills_list = []
 
-    normalized_user_skills = normalize_skill_set(
-        user_skills
-    )
+    normalized_user_skills = {
+        skill
+        for item in user_skills
+        if (skill := normalize_technical_skill(item))
+    }
 
     for _, row in jobs.iterrows():
 
-        skill_text = row["normalized_skills"]
+        job_skills = set()
 
-        # Pass the profile vocabulary so the parser can
-        # detect complete phrases in space-separated text.
-        job_skills = parse_skills(
-            skill_text,
-            candidate_skills=normalized_user_skills,
-        )
+        for column in [
+            "normalized_skills",
+            "parsed_skills",
+            "skills_required",
+        ]:
+
+            job_skills.update(
+                parse_technical_skills(
+                    row.get(column, "")
+                )
+            )
 
         matching_skills = (
-            normalized_user_skills.intersection(
-                job_skills
-            )
+            normalized_user_skills & job_skills
         )
 
-        if normalized_user_skills:
-            coverage = (
-                len(matching_skills)
-                / len(normalized_user_skills)
-            )
-        else:
-            coverage = 0.0
+        coverage = (
+            len(matching_skills)
+            / len(normalized_user_skills)
+            if normalized_user_skills
+            else 0.0
+        )
 
         coverage_scores.append(coverage)
 
@@ -497,9 +560,13 @@ def calculate_skill_matches(
         )
 
     return (
-        np.asarray(coverage_scores, dtype=float),
+        np.asarray(
+            coverage_scores,
+            dtype=float,
+        ),
         matching_skills_list,
     )
+
 
 # ============================================================
 # 8. KNOWLEDGE GRAPH SKILL MATCHING
@@ -507,41 +574,77 @@ def calculate_skill_matches(
 
 def load_knowledge_graph():
     """
-    Load job-to-occupation and occupation-to-skill relationships.
+    Load job-to-occupation and occupation-to-skill
+    relationships.
     """
 
     if not JOB_OCCUPATION_FILE.exists():
-        print("Knowledge graph unavailable. Using standard ranking.")
+
+        print(
+            "Knowledge graph unavailable. "
+            "Using adaptive ranking."
+        )
+
         return {}, {}
 
     if not OCCUPATION_SKILL_FILE.exists():
-        print("Occupation skill edges unavailable. Using standard ranking.")
+
+        print(
+            "Occupation skill edges unavailable. "
+            "Using adaptive ranking."
+        )
+
         return {}, {}
 
-    job_edges = pd.read_csv(JOB_OCCUPATION_FILE)
-    skill_edges = pd.read_csv(OCCUPATION_SKILL_FILE)
+    job_edges = pd.read_csv(
+        JOB_OCCUPATION_FILE
+    )
+
+    skill_edges = pd.read_csv(
+        OCCUPATION_SKILL_FILE
+    )
 
     # Build job-to-occupation mapping.
+
     job_occupation = {}
 
     for _, row in job_edges.iterrows():
-        job_id = str(row["job_id"]).strip()
-        occupation_id = str(row["occupation_id"]).strip()
+
+        job_id = str(
+            row["job_id"]
+        ).strip()
+
+        occupation_id = str(
+            row["occupation_id"]
+        ).strip()
 
         job_occupation[job_id] = occupation_id
 
     # Build occupation-to-weighted-skills mapping.
+
     occupation_skills = {}
 
     for _, row in skill_edges.iterrows():
-        occupation_id = str(row["occupation_id"]).strip()
-        skill_name = normalize_skill(row["skill_name"])
-        relationship = str(row["relationship"]).strip().upper()
+
+        occupation_id = str(
+            row["occupation_id"]
+        ).strip()
+
+        skill_name = normalize_skill(
+            row["skill_name"]
+        )
+
+        relationship = str(
+            row["relationship"]
+        ).strip().upper()
 
         if not skill_name:
             continue
 
-        weight = GRAPH_SKILL_WEIGHTS.get(relationship, 0.0)
+        weight = GRAPH_SKILL_WEIGHTS.get(
+            relationship,
+            0.0,
+        )
 
         if weight <= 0:
             continue
@@ -556,129 +659,232 @@ def load_knowledge_graph():
 
         importance_factor = max(
             0.0,
-            min(float(importance) / 5.0, 1.0),
+            min(
+                float(importance) / 5.0,
+                1.0,
+            ),
         )
 
-        final_weight = weight * importance_factor
+        final_weight = (
+            weight * importance_factor
+        )
 
         occupation_skills.setdefault(
-            occupation_id, {}
+            occupation_id,
+            {},
         )[skill_name] = final_weight
 
-    return job_occupation, occupation_skills
+    return (
+        job_occupation,
+        occupation_skills,
+    )
 
 
 def calculate_graph_skill_matches(
     jobs,
     user_skills,
     evaluation_job_occupations=None,
+    return_availability=False,
 ):
     """
-    Calculate graph-based skill coverage.
+    Calculate knowledge graph skill coverage.
 
-    Production mode uses the existing semantic job-match file.
-    Evaluation mode uses an evaluation-specific mapping of
-    composite job keys to O*NET occupation IDs.
+    Production mode uses existing semantic job mappings.
+
+    Evaluation mode uses an evaluation-specific mapping
+    of composite job keys to O*NET occupation IDs.
+
+    return_availability=True returns three values:
+        graph scores,
+        graph matching skills,
+        graph availability.
+
+    The default preserves the original two-value return
+    format for existing evaluation scripts.
     """
-    graph_scores = np.zeros(len(jobs), dtype=float)
+
+    graph_scores = np.zeros(
+        len(jobs),
+        dtype=float,
+    )
+
     graph_matching_skills = [""] * len(jobs)
 
-    if not user_skills or jobs.empty:
-        return graph_scores, graph_matching_skills
+    graph_available = np.zeros(
+        len(jobs),
+        dtype=bool,
+    )
 
-    _, occupation_skills = load_knowledge_graph()
+    def build_result():
+
+        if return_availability:
+
+            return (
+                graph_scores,
+                graph_matching_skills,
+                graph_available,
+            )
+
+        return (
+            graph_scores,
+            graph_matching_skills,
+        )
+
+    if not user_skills or jobs.empty:
+
+        return build_result()
+
+    job_occupation, occupation_skills = (
+        load_knowledge_graph()
+    )
 
     if not occupation_skills:
-        return graph_scores, graph_matching_skills
 
-    production_jobs = jobs.fillna("").copy()
+        return build_result()
 
-    def make_key(row):
-        return (
-            clean(row["normalized_title"]).casefold()
-            + "|"
-            + clean(row["company_name"]).casefold()
-        )
 
-    production_jobs["_key"] = production_jobs.apply(
-        make_key,
-        axis=1,
+    production_jobs = (
+        jobs.fillna("")
+        .copy()
+        .reset_index(drop=True)
     )
+
+    # Preserve the existing evaluation workflow.
 
     if evaluation_job_occupations is not None:
-        # Evaluation mapping: composite job key -> O*NET occupation ID.
+
+        def make_key(row):
+
+            title = clean(
+                row.get("normalized_title", "")
+            )
+
+            if not title:
+
+                title = clean(
+                    row.get("title", "")
+                )
+
+            company = clean(
+                row.get("company_name", "")
+            )
+
+            return (
+                title.casefold()
+                + "|"
+                + company.casefold()
+            )
+
+        production_jobs["_key"] = (
+            production_jobs.apply(
+                make_key,
+                axis=1
+            )
+        )
+
         graph_key_to_id = {
-            key: key for key in production_jobs["_key"]
+            key: key
+            for key in production_jobs["_key"]
         }
-        job_occupation = evaluation_job_occupations
+
+        job_occupation = (
+            evaluation_job_occupations
+        )
+
     else:
-        if not SEMANTIC_MATCHES_FILE.exists():
-            return graph_scores, graph_matching_skills
 
-        semantic_jobs = pd.read_csv(
-            SEMANTIC_MATCHES_FILE
-        ).fillna("")
+        # Production graph matching uses original
+        # dataset job IDs instead of title/company keys.
 
-        semantic_jobs["_key"] = semantic_jobs.apply(
-            make_key,
-            axis=1,
+        if "job_id" not in production_jobs.columns:
+
+            raise ValueError(
+                "Stable job IDs are missing from jobs."
+            )
+
+        production_jobs["_key"] = (
+            production_jobs["job_id"]
+            .astype(str)
+            .str.strip()
         )
 
-        key_counts = production_jobs["_key"].value_counts()
-        unique_keys = set(
-            key_counts[key_counts == 1].index
+        assert production_jobs["_key"].is_unique, (
+            "Duplicate production job IDs"
         )
 
-        graph_key_to_id = {}
-        for index, row in semantic_jobs.iterrows():
-            key = row["_key"]
-            if key in unique_keys:
-                graph_key_to_id[key] = f"job_{index + 1:06d}"
+        graph_key_to_id = {
+            job_id: job_id
+            for job_id in production_jobs["_key"]
+            if job_id in job_occupation
+        }
 
-        job_occupation, _ = load_knowledge_graph()
 
-    normalized_user_skills = normalize_skill_set(
-        user_skills
-    )
+    # Calculate graph coverage for each job.
+
+    normalized_user_skills = normalize_skill_set(user_skills)
 
     for index, row in production_jobs.iterrows():
+
         key = row["_key"]
-        graph_job_id = graph_key_to_id.get(key)
+
+        graph_job_id = graph_key_to_id.get(
+            key
+        )
 
         if graph_job_id is None:
             continue
 
-        occupation_id = job_occupation.get(graph_job_id)
+        occupation_id = job_occupation.get(
+            graph_job_id
+        )
+
         if occupation_id is None:
             continue
 
         available_skills = occupation_skills.get(
-            occupation_id, {}
+            occupation_id,
+            {},
         )
+
         if not available_skills:
             continue
 
-        matched = normalized_user_skills.intersection(
-            available_skills.keys()
+        total_weight = sum(
+            available_skills.values()
         )
 
-        total_weight = sum(available_skills.values())
+        if total_weight <= 0:
+            continue
+
+        # Valid graph data exists, even if skill overlap
+        # is zero.
+
+        graph_available[index] = True
+
+        matched = (
+            normalized_user_skills.intersection(
+                available_skills.keys()
+            )
+        )
+
         matched_weight = sum(
-            available_skills[skill] for skill in matched
+            available_skills[skill]
+            for skill in matched
         )
 
-        if total_weight > 0:
-            graph_scores[index] = matched_weight / total_weight
-
-        graph_matching_skills[index] = ", ".join(
-            sorted(matched)
+        graph_scores[index] = (
+            matched_weight / total_weight
         )
 
-    return graph_scores, graph_matching_skills
+        graph_matching_skills[index] = (
+            ", ".join(sorted(matched))
+        )
+
+    return build_result()
 
 
 # ============================================================
-# 9. HYBRID JOB RECOMMENDATION
+# 9. ADAPTIVE HYBRID JOB RECOMMENDATION
 # ============================================================
 
 def recommend_jobs(
@@ -686,23 +892,32 @@ def recommend_jobs(
     preferred_skills=None,
     top_k=10,
     min_similarity=0.0,
+    target_role=None,
+    experience_level=None,
 ):
     """
-    Recommend jobs using transformer similarity and skill coverage.
+    Recommend jobs using adaptive hybrid ranking.
 
-    Hybrid score:
-        80% semantic similarity
-        20% profile skill coverage
+    Standard weights:
+        Semantic similarity: 45%
+        Technical skill matching: 25%
+        TF-IDF similarity: 15%
+        Knowledge graph matching: 15%
 
-    If no preferred skills are supplied, ranking uses
-    semantic similarity alone.
+    When graph data is unavailable, its weight is
+    redistributed proportionally among the remaining
+    scoring components.
     """
 
     # --------------------------------------------------------
     # Validate inputs.
     # --------------------------------------------------------
 
-    if not isinstance(profile, str) or not profile.strip():
+    if (
+        not isinstance(profile, str)
+        or not profile.strip()
+    ):
+
         raise ValueError(
             "Provide a non-empty career profile."
         )
@@ -712,37 +927,131 @@ def recommend_jobs(
         or isinstance(top_k, bool)
         or top_k < 1
     ):
+
         raise ValueError(
             "top_k must be a positive integer."
         )
 
     if not 0.0 <= min_similarity <= 1.0:
+
         raise ValueError(
             "min_similarity must be between 0 and 1."
         )
 
+    output_columns = [
+        "job_id",
+        "title",
+        "company_name",
+        "industry",
+        "function",
+        "experience_level",
+        "work_model",
+        "employment_type",
+        "normalized_skills",
+        "parsed_skills",
+        "skills_required",
+        "matching_skills",
+        "graph_matching_skills",
+        "semantic_score",
+        "tfidf_score",
+        "skill_coverage",
+        "graph_skill_coverage",
+        "graph_available",
+        "recommendation_score",
+    ]
+
     # --------------------------------------------------------
-    # Load jobs.
+    # Load job data.
     # --------------------------------------------------------
 
     jobs = load_jobs()
 
-    # Normalize the profile skills.
-    user_skills = normalize_skill_set(
-        preferred_skills or []
-    )
+    user_skills = {
+        skill
+        for item in (preferred_skills or [])
+        if (skill := normalize_technical_skill(item))
+    }
 
     print("\nProfile skills:")
+
     print(sorted(user_skills))
 
     # --------------------------------------------------------
-    # Generate/load job embeddings.
+    # Load cached embeddings.
     # --------------------------------------------------------
 
     job_embeddings = get_job_embeddings(jobs)
 
+    jobs = jobs.copy()
+
+    # Preserve original embedding positions before
+    # filtering resets DataFrame indices.
+
+    jobs["_embedding_index"] = np.arange(
+        len(jobs),
+        dtype=int,
+    )
+
+    total_jobs = len(jobs)
+
     # --------------------------------------------------------
-    # Encode the user profile.
+    # Experience filtering.
+    # --------------------------------------------------------
+
+    if experience_level:
+
+        jobs = filter_by_experience(
+            jobs,
+            experience_level,
+        )
+
+    print(
+        f"Jobs after experience filtering: "
+        f"{len(jobs)} / {total_jobs}"
+    )
+
+    experience_filtered_count = len(jobs)
+
+    # --------------------------------------------------------
+    # Target-role filtering.
+    # --------------------------------------------------------
+
+    if target_role and not jobs.empty:
+
+        jobs = filter_by_target_role(
+            jobs,
+            target_role,
+        )
+
+    print(
+        f"Jobs after target-role filtering: "
+        f"{len(jobs)} / {experience_filtered_count}"
+    )
+
+    if jobs.empty:
+
+        print("No eligible jobs found.")
+
+        return pd.DataFrame(
+            columns=output_columns
+        )
+
+    # --------------------------------------------------------
+    # Retrieve correctly aligned embeddings.
+    # --------------------------------------------------------
+
+    selected_indices = jobs[
+        "_embedding_index"
+    ].to_numpy(dtype=int)
+
+    job_embeddings = job_embeddings[
+        selected_indices
+    ]
+
+    jobs = jobs.reset_index(drop=True)
+
+    # --------------------------------------------------------
+    # Encode candidate profile.
     # --------------------------------------------------------
 
     profile_embedding = MODEL.encode(
@@ -752,7 +1061,7 @@ def recommend_jobs(
     )
 
     # --------------------------------------------------------
-    # Calculate semantic similarity.
+    # Semantic similarity.
     # --------------------------------------------------------
 
     semantic_scores = cosine_similarity(
@@ -760,8 +1069,48 @@ def recommend_jobs(
         job_embeddings,
     ).ravel()
 
+    semantic_scores = np.clip(
+        semantic_scores,
+        0.0,
+        1.0,
+    )
+
     # --------------------------------------------------------
-    # Calculate skill coverage and matching skill names.
+    # TF-IDF similarity.
+    # --------------------------------------------------------
+
+    enhanced_profile = " ".join(
+        part
+        for part in [
+            profile.strip(),
+            target_role or "",
+            " ".join(sorted(user_skills)),
+        ]
+        if part
+    )
+
+    vectorizer = TfidfVectorizer(
+        stop_words="english",
+        ngram_range=(1, 2),
+        max_features=100000,
+        sublinear_tf=True,
+    )
+
+    job_tfidf = vectorizer.fit_transform(
+        jobs["search_text"]
+    )
+
+    profile_tfidf = vectorizer.transform(
+        [enhanced_profile]
+    )
+
+    tfidf_scores = cosine_similarity(
+        profile_tfidf,
+        job_tfidf,
+    ).ravel()
+
+    # --------------------------------------------------------
+    # Direct technical skill matching.
     # --------------------------------------------------------
 
     (
@@ -773,56 +1122,126 @@ def recommend_jobs(
     )
 
     # --------------------------------------------------------
-    # Calculate graph-based skill matches.
+    # Knowledge graph skill matching.
     # --------------------------------------------------------
 
     (
         graph_skill_scores,
         graph_matching_skills,
+        graph_available,
     ) = calculate_graph_skill_matches(
         jobs,
         user_skills,
+        return_availability=True,
+    )
+
+    print(
+        "Eligible jobs with graph data: "
+        f"{int(graph_available.sum())}/{len(jobs)}"
     )
 
     # --------------------------------------------------------
-    # Calculate final hybrid scores.
+    # Adaptive hybrid scoring.
     # --------------------------------------------------------
 
     if user_skills:
-        recommendation_scores = (
+
+        base_scores = (
             SEMANTIC_WEIGHT * semantic_scores
             + SKILL_WEIGHT * skill_scores
-            + GRAPH_WEIGHT * graph_skill_scores
+            + TFIDF_WEIGHT * tfidf_scores
         )
+
+        base_weight = (
+            SEMANTIC_WEIGHT
+            + SKILL_WEIGHT
+            + TFIDF_WEIGHT
+        )
+
+        recommendation_scores = np.where(
+            graph_available,
+
+            (
+                base_scores
+                + GRAPH_WEIGHT * graph_skill_scores
+            ) / (
+                base_weight + GRAPH_WEIGHT
+            ),
+
+            base_scores / base_weight,
+        )
+
     else:
-        recommendation_scores = semantic_scores
+
+        # Without candidate skills, use semantic and
+        # TF-IDF similarity with normalized weights.
+
+        recommendation_scores = (
+            SEMANTIC_WEIGHT * semantic_scores
+            + TFIDF_WEIGHT * tfidf_scores
+        ) / (
+            SEMANTIC_WEIGHT + TFIDF_WEIGHT
+        )
 
     # --------------------------------------------------------
-    # Construct results.
+    # Construct recommendation results.
     # --------------------------------------------------------
 
     results = jobs.copy()
 
-    results["semantic_score"] = semantic_scores
+    results["semantic_score"] = (
+        semantic_scores
+    )
 
-    results["skill_coverage"] = skill_scores
+    results["tfidf_score"] = (
+        tfidf_scores
+    )
 
-    results["graph_skill_coverage"] = graph_skill_scores
+    results["skill_coverage"] = (
+        skill_scores
+    )
 
-    results["graph_matching_skills"] = graph_matching_skills
+    results["graph_skill_coverage"] = (
+        graph_skill_scores
+    )
 
-    results["matching_skills"] = matching_skills_list
+    results["graph_available"] = (
+        graph_available
+    )
+
+    results["graph_matching_skills"] = (
+        graph_matching_skills
+    )
+
+    results["matching_skills"] = (
+        matching_skills_list
+    )
 
     results["recommendation_score"] = (
         recommendation_scores
     )
 
+    # --------------------------------------------------------
     # Filter by semantic similarity.
+    # --------------------------------------------------------
+
     results = results[
         results["semantic_score"] >= min_similarity
     ].copy()
 
-    # Rank the strongest recommendations first.
+    # Require at least one direct technical skill match
+    # when candidate skills are supplied.
+
+    if user_skills:
+
+        results = results[
+            results["skill_coverage"] > 0
+        ].copy()
+
+    # --------------------------------------------------------
+    # Rank recommendations.
+    # --------------------------------------------------------
+
     results = results.sort_values(
         [
             "recommendation_score",
@@ -832,7 +1251,7 @@ def recommend_jobs(
     )
 
     # --------------------------------------------------------
-    # Remove duplicate title/company combinations.
+    # Remove duplicate recommendations.
     # --------------------------------------------------------
 
     results["_title_key"] = (
@@ -866,7 +1285,8 @@ def recommend_jobs(
             keep="first",
         )
 
-    # Select the requested number of recommendations.
+    # Select requested number of recommendations.
+
     results = results.head(top_k)
 
     # --------------------------------------------------------
@@ -874,29 +1294,14 @@ def recommend_jobs(
     # --------------------------------------------------------
 
     output_columns = [
-      "title",
-       "company_name",
-      "industry",
-      "function",
-      "experience_level",
-      "work_model",
-      "employment_type",
-      "normalized_skills",
-      "matching_skills",
-      "graph_matching_skills",
-      "semantic_score",
-      "skill_coverage",
-      "graph_skill_coverage",
-      "recommendation_score",
-    ]
-
-    output_columns = [
         column
         for column in output_columns
         if column in results.columns
     ]
 
-    return results[output_columns].reset_index(drop=True)
+    return results[
+        output_columns
+    ].reset_index(drop=True)
 
 
 # ============================================================
@@ -906,15 +1311,22 @@ def recommend_jobs(
 if __name__ == "__main__":
 
     print("=" * 75)
-    print("CAREERINTEL | HYBRID SEMANTIC JOB RECOMMENDATION ENGINE")
+
+    print(
+        "CAREERINTEL | ADAPTIVE HYBRID "
+        "JOB RECOMMENDATION ENGINE"
+    )
+
     print("=" * 75)
 
     # Example candidate profile.
+
     profile = (
-        "Aspiring Data Scientist with knowledge of Python, SQL, "
-        "machine learning, statistics, data analysis, pandas, "
-        "and data visualization. Interested in predictive "
-        "modeling and business intelligence."
+        "Aspiring Data Scientist with knowledge of "
+        "Python, SQL, machine learning, statistics, "
+        "data analysis, pandas, and data visualization. "
+        "Interested in predictive modeling and "
+        "business intelligence."
     )
 
     skills = [
@@ -928,7 +1340,7 @@ if __name__ == "__main__":
     ]
 
     # --------------------------------------------------------
-    # Run recommendations.
+    # Generate recommendations.
     # --------------------------------------------------------
 
     recommendations = recommend_jobs(
@@ -936,6 +1348,8 @@ if __name__ == "__main__":
         preferred_skills=skills,
         top_k=10,
         min_similarity=0.0,
+        target_role="Data Scientist",
+        experience_level="Fresher",
     )
 
     # --------------------------------------------------------
@@ -943,7 +1357,8 @@ if __name__ == "__main__":
     # --------------------------------------------------------
 
     output_file = (
-        OUTPUT_DIR / "semantic_recommendations.csv"
+        OUTPUT_DIR
+        / "semantic_recommendations.csv"
     )
 
     recommendations.to_csv(
@@ -952,11 +1367,14 @@ if __name__ == "__main__":
     )
 
     print("\n" + "=" * 75)
+
     print("RECOMMENDATION RESULTS")
+
     print("=" * 75)
 
     print(
-        f"Recommendations generated: {len(recommendations)}"
+        "Recommendations generated:",
+        len(recommendations),
     )
 
     print(
@@ -964,19 +1382,24 @@ if __name__ == "__main__":
     )
 
     # --------------------------------------------------------
-    # Display top recommendations.
+    # Display recommendations.
     # --------------------------------------------------------
 
     if not recommendations.empty:
 
-        print("\n=== TOP SEMANTIC RECOMMENDATIONS ===")
+        print(
+            "\n=== TOP ADAPTIVE HYBRID RECOMMENDATIONS ==="
+        )
 
         display_columns = [
             "title",
             "company_name",
             "matching_skills",
             "semantic_score",
+            "tfidf_score",
             "skill_coverage",
+            "graph_skill_coverage",
+            "graph_available",
             "recommendation_score",
         ]
 
@@ -992,11 +1415,13 @@ if __name__ == "__main__":
         )
 
         # ----------------------------------------------------
-        # Validation metrics.
+        # Skill match validation.
         # ----------------------------------------------------
 
         print("\n" + "=" * 75)
+
         print("SKILL MATCH VALIDATION")
+
         print("=" * 75)
 
         positive_coverage = int(
@@ -1013,7 +1438,19 @@ if __name__ == "__main__":
         print(
             "Mean semantic similarity:",
             round(
-                recommendations["semantic_score"].mean(),
+                recommendations[
+                    "semantic_score"
+                ].mean(),
+                4,
+            ),
+        )
+
+        print(
+            "Mean TF-IDF similarity:",
+            round(
+                recommendations[
+                    "tfidf_score"
+                ].mean(),
                 4,
             ),
         )
@@ -1021,7 +1458,9 @@ if __name__ == "__main__":
         print(
             "Mean skill coverage:",
             round(
-                recommendations["skill_coverage"].mean(),
+                recommendations[
+                    "skill_coverage"
+                ].mean(),
                 4,
             ),
         )
@@ -1037,36 +1476,141 @@ if __name__ == "__main__":
         )
 
         # ----------------------------------------------------
-        # Show jobs with actual profile skill matches.
+        # Knowledge graph validation.
+        # ----------------------------------------------------
+
+        print("\n" + "=" * 75)
+
+        print("KNOWLEDGE GRAPH VALIDATION")
+
+        print("=" * 75)
+
+        graph_available_count = int(
+            recommendations[
+                "graph_available"
+            ].sum()
+        )
+
+        graph_positive_count = int(
+            (
+                recommendations[
+                    "graph_skill_coverage"
+                ] > 0
+            ).sum()
+        )
+
+        print(
+            "Recommendations with graph data:",
+            f"{graph_available_count}/{len(recommendations)}",
+        )
+
+        print(
+            "Recommendations with graph skill matches:",
+            f"{graph_positive_count}/{len(recommendations)}",
+        )
+
+        print(
+            "Recommendations using adaptive fallback:",
+            len(recommendations) - graph_available_count,
+        )
+
+        print(
+            "Mean graph skill coverage:",
+            round(
+                recommendations[
+                    "graph_skill_coverage"
+                ].mean(),
+                4,
+            ),
+        )
+
+        # ----------------------------------------------------
+        # Adaptive scoring validation.
+        # ----------------------------------------------------
+
+        print("\n" + "=" * 75)
+
+        print("ADAPTIVE HYBRID SCORING VALIDATION")
+
+        print("=" * 75)
+
+        base_scores = (
+            SEMANTIC_WEIGHT
+            * recommendations["semantic_score"]
+
+            + SKILL_WEIGHT
+            * recommendations["skill_coverage"]
+
+            + TFIDF_WEIGHT
+            * recommendations["tfidf_score"]
+        )
+
+        base_weight = (
+            SEMANTIC_WEIGHT
+            + SKILL_WEIGHT
+            + TFIDF_WEIGHT
+        )
+
+        expected_scores = np.where(
+            recommendations["graph_available"],
+
+            (
+                base_scores
+                + GRAPH_WEIGHT
+                * recommendations["graph_skill_coverage"]
+            ) / (
+                base_weight + GRAPH_WEIGHT
+            ),
+
+            base_scores / base_weight,
+        )
+
+        valid_scores = np.isclose(
+            expected_scores,
+            recommendations["recommendation_score"],
+            atol=1e-6,
+            rtol=0.0,
+        )
+
+        print(
+            "Adaptive scoring tests passed:",
+            f"{int(valid_scores.sum())}/{len(recommendations)}",
+        )
+
+        # ----------------------------------------------------
+        # Show individual skill matches.
         # ----------------------------------------------------
 
         matched_jobs = recommendations[
             recommendations["skill_coverage"] > 0
         ]
 
-        print("\n=== JOBS WITH PROFILE SKILL MATCHES ===")
+        print(
+            "\n=== JOBS WITH PROFILE SKILL MATCHES ==="
+        )
 
         if matched_jobs.empty:
 
             print(
-                "No recommended jobs matched the supplied "
-                "profile skills. Inspect the dataset's skill "
-                "values and matching logic."
+                "No recommended jobs matched "
+                "the supplied profile skills."
             )
 
         else:
 
             for _, row in matched_jobs.iterrows():
 
-                print(f"\nJob: {row['title']}")
-
-                if "company_name" in row.index:
-                    print(
-                        f"Company: {row['company_name']}"
-                    )
+                print(
+                    f"\nJob: {row['title']}"
+                )
 
                 print(
-                    f"Matching skills: {row['matching_skills']}"
+                    f"Company: {row['company_name']}"
+                )
+
+                print(
+                    f"Matching skills: "
+                    f"{row['matching_skills']}"
                 )
 
                 print(
@@ -1074,11 +1618,36 @@ if __name__ == "__main__":
                     f"{row['skill_coverage']:.2%}"
                 )
 
+                print(
+                    "Knowledge graph available:",
+                    bool(row["graph_available"]),
+                )
+
+                print(
+                    f"Recommendation score: "
+                    f"{row['recommendation_score']:.2%}"
+                )
+
+                if row["graph_available"]:
+
+                    print(
+                        "Scoring mode: "
+                        "Full hybrid ranking"
+                    )
+
+                else:
+
+                    print(
+                        "Scoring mode: "
+                        "Adaptive fallback ranking"
+                    )
+
     else:
 
         print(
             "No recommendations were returned. "
-            "Check the input dataset and similarity threshold."
+            "Check the candidate profile, filters, "
+            "and similarity threshold."
         )
 
     print("\nExecution completed.")

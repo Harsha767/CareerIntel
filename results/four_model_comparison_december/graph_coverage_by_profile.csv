@@ -1,0 +1,4 @@
+user_id,candidate_count,graph_available_count,graph_unavailable_count,positive_graph_matches,graph_coverage_percent,graph_score_increased,graph_score_decreased
+DA001,60,4,56,4,6.666666666666667,0,4
+DS001,60,12,48,12,20.0,0,12
+ML001,60,4,56,4,6.666666666666667,0,4

@@ -85,6 +85,10 @@ function App() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
 
+  const [searchSkills, setSearchSkills] = useState([]);
+  const [selectedJobId, setSelectedJobId] = useState("");
+
+
   // Saved career profile
   const [careerProfile, setCareerProfile] = useState({
     full_name: "",
@@ -144,9 +148,11 @@ function App() {
         .replace(/^scikit learn$/, "scikit-learn");
 
     const profileSkills = (
-      careerProfile.skills.length
-        ? careerProfile.skills
-        : getSkillList(skillsInput)
+      recommendations.length
+        ? searchSkills
+        : careerProfile.skills.length
+          ? careerProfile.skills
+          : getSkillList(skillsInput)
     ).filter(Boolean);
 
     const userSkillMap = new Map();
@@ -166,10 +172,11 @@ function App() {
 
     recommendations.forEach((job) => {
       const rawJobSkills =
-        job.normalized_skills ??
-        job.parsed_skills ??
-        job.skills_required ??
-        job.matching_skills;
+        [
+          ...getSkillList(job.normalized_skills),
+          ...getSkillList(job.parsed_skills),
+          ...getSkillList(job.skills_required),
+        ];
 
       const uniqueJobSkills = new Map();
 
@@ -228,7 +235,7 @@ function App() {
       jobsWithSkillData,
       hasRecommendations: recommendations.length > 0,
     };
-  }, [careerProfile.skills, skillsInput, recommendations]);
+  }, [careerProfile.skills, skillsInput, recommendations, searchSkills]);
 
   // Check backend health
   useEffect(() => {
@@ -323,7 +330,11 @@ function App() {
         throw new Error("The recommendation service returned an error.");
       }
 
-      setRecommendations(data.recommendations || []);
+      const jobs = data.recommendations || [];
+
+      setSearchSkills(skills);
+      setSelectedJobId(jobs[0]?.job_id || "");
+      setRecommendations(jobs);
       setHasSearched(true);
       setBackendStatus("healthy");
       setError("");
@@ -511,13 +522,18 @@ function App() {
   function openPage(label) {
     setActive(label);
 
-    if (label === "My Profile" || label === "Skill Analysis") {
+    if (label === "My Profile") {
       loadProfile();
     }
 
     if (label === "Market Insights") {
       loadMarketInsights();
     }
+  }
+
+  function openSkillGap(job) {
+    setSelectedJobId(job.job_id);
+    setActive("Skill Analysis");
   }
 
   function openFindJobs() {
@@ -797,7 +813,11 @@ function App() {
                   {recommendations.length > 0 ? (
                     <div className="job-list">
                       {recommendations.slice(0, 3).map((job, index) => (
-                        <JobCard key={index} job={job} />
+                        <JobCard
+                          key={job.job_id || index}
+                          job={job}
+                          onAnalyze={() => openSkillGap(job)}
+                        />
                       ))}
                     </div>
                   ) : (
@@ -963,7 +983,11 @@ function App() {
                 ) : recommendations.length > 0 ? (
                   <div className="job-list">
                     {recommendations.map((job, index) => (
-                      <JobCard key={index} job={job} />
+                      <JobCard
+                          key={job.job_id || index}
+                          job={job}
+                          onAnalyze={() => openSkillGap(job)}
+                        />
                     ))}
                   </div>
                 ) : (
@@ -1123,90 +1147,13 @@ function App() {
 
           {/* SKILL ANALYSIS */}
           {active === "Skill Analysis" && (
-            <>
-              <div className="stats-grid">
-                <StatCard
-                  icon={<Brain />}
-                  label="Your skills"
-                  value={skillInsights.userSkills.length}
-                  note="Skills in your profile"
-                />
-
-                <StatCard
-                  icon={<Target />}
-                  label="Matching skills"
-                  value={skillInsights.matchedSkills.length}
-                  note="Skills found in job results"
-                />
-
-                <StatCard
-                  icon={<ChartNoAxesCombined />}
-                  label="Skill coverage"
-                  value={`${skillInsights.coverage.toFixed(1)}%`}
-                  note="Across recommended jobs"
-                />
-              </div>
-
-              <div className="content-grid">
-                <section className="panel">
-                  <h3>Skills you have</h3>
-                  <p>Skills currently saved in your profile.</p>
-
-                  <div className="skill-tags">
-                    {skillInsights.userSkills.length ? (
-                      skillInsights.userSkills.map((skill) => (
-                        <span className="skill-tag" key={skill}>
-                          {skill}
-                        </span>
-                      ))
-                    ) : (
-                      <p>Add skills to your profile to see them here.</p>
-                    )}
-                  </div>
-                </section>
-
-                <section className="panel">
-                  <h3>Skills to develop</h3>
-                  <p>
-                    Skills appearing in recommendations but not in your
-                    profile.
-                  </p>
-
-                  <div className="skill-tags">
-                    {skillInsights.missingSkills.length ? (
-                      skillInsights.missingSkills
-                        .slice(0, 20)
-                        .map((skill) => (
-                          <span
-                            className="skill-tag missing"
-                            key={skill.name}
-                          >
-                            {skill.name}
-                          </span>
-                        ))
-                    ) : (
-                      <p>
-                        Generate job recommendations to identify skill gaps.
-                      </p>
-                    )}
-                  </div>
-                </section>
-              </div>
-
-              <section className="panel">
-                <h3>Skills demand in recommended jobs</h3>
-                <p>
-                  Frequency of skills across your recommended opportunities.
-                </p>
-
-                <MarketBarList
-                  items={skillInsights.allSkills.slice(0, 10).map((skill) => ({
-                    name: skill.name,
-                    count: skill.count,
-                  }))}
-                />
-              </section>
-            </>
+            <PersonalizedSkillAnalysis
+              recommendations={recommendations}
+              candidateSkills={searchSkills}
+              selectedJobId={selectedJobId}
+              onSelectJob={setSelectedJobId}
+              onFindJobs={openFindJobs}
+            />
           )}
 
           {/* MARKET INSIGHTS */}
@@ -1281,7 +1228,7 @@ function EmptyState({ title, description, buttonText, onClick }) {
 }
 
 // JOB RECOMMENDATION CARD
-function JobCard({ job }) {
+function JobCard({ job, onAnalyze }) {
   const matchingSkills = getSkillList(job.matching_skills);
 
   const score = Number(job.recommendation_score) || 0;
@@ -1347,22 +1294,77 @@ function JobCard({ job }) {
         </div>
       )}
 
-      {job.recommendation_score != null && (
-        <div className="job-footer">
-          <span>
-            Skill coverage:{" "}
-            {job.skill_coverage != null
-              ? `${(Number(job.skill_coverage) * 100).toFixed(0)}%`
-              : "Not available"}
-          </span>
+      <div className="hybrid-score-grid">
+        <HybridMetric
+          label="Semantic similarity"
+          value={job.semantic_score}
+        />
 
-          <span>
-            Content relevance:{" "}
-            {job.content_score != null
-              ? `${(Number(job.content_score) * 100).toFixed(1)}%`
-              : "Not available"}
-          </span>
-        </div>
+        <HybridMetric
+          label="TF-IDF similarity"
+          value={job.tfidf_score}
+        />
+
+        <HybridMetric
+          label="Candidate skill match"
+          value={job.skill_coverage}
+        />
+
+        <HybridMetric
+          label="Graph skill coverage"
+          value={
+            job.graph_available
+              ? job.graph_skill_coverage
+              : null
+          }
+        />
+      </div>
+
+      <div className="job-footer">
+        <span className={
+          job.graph_available
+            ? "ranking-mode graph-enabled"
+            : "ranking-mode graph-fallback"
+        }>
+          {job.graph_available
+            ? "Full hybrid ranking"
+            : "Adaptive fallback ranking"}
+        </span>
+
+        <span>{job.job_id}</span>
+      </div>
+
+      {job.graph_available &&
+        getSkillList(job.graph_matching_skills).length > 0 && (
+          <div className="job-skills">
+            <span className="skills-label">
+              Knowledge graph matches
+            </span>
+
+            <div className="skill-tags">
+              {getSkillList(job.graph_matching_skills).map(
+                (skill, index) => (
+                  <span
+                    className="skill-tag"
+                    key={`${skill}-${index}`}
+                  >
+                    {skill}
+                  </span>
+                )
+              )}
+            </div>
+          </div>
+        )}
+
+      {job.job_id && (
+        <button
+          type="button"
+          className="primary-button analyze-job-button"
+          onClick={onAnalyze}
+        >
+          <Brain size={16} />
+          Analyze skill gap
+        </button>
       )}
     </article>
   );
@@ -1401,32 +1403,192 @@ function MarketInsights({ data, loading, error }) {
     );
   }
 
+  const coverage = data.metadata_coverage || {};
+  const industry = coverage.industry;
+  const city = coverage.city;
+
+  const coverageFields = [
+    ["employment_type", "Employment type"],
+    ["locations", "Location metadata"],
+    ["city", "City"],
+    ["country", "Country"],
+    ["work_model", "Work model"],
+    ["experience_level", "Experience level"],
+    ["industry", "Industry"],
+  ];
+
   return (
-    <div className="market-grid">
-      <section className="panel">
-        <h3>In-demand skills</h3>
-        <MarketBarList items={data.top_skills || []} />
+    <div className="market-insights-page">
+
+      <section className="market-summary-grid">
+        <div className="panel market-summary-card">
+          <span>Job listings analyzed</span>
+          <strong>
+            {Number(data.total_jobs || 0).toLocaleString()}
+          </strong>
+          <p>Processed CareerIntel dataset</p>
+        </div>
+
+        <div className="panel market-summary-card">
+          <span>City metadata coverage</span>
+          <strong>
+            {city
+              ? `${Number(city.coverage_percentage).toFixed(2)}%`
+              : "Unavailable"}
+          </strong>
+          <p>
+            {city
+              ? `${Number(city.available).toLocaleString()} job listings`
+              : "Coverage not reported"}
+          </p>
+        </div>
+
+        <div className="panel market-summary-card">
+          <span>Industry metadata coverage</span>
+          <strong>
+            {industry
+              ? `${Number(industry.coverage_percentage).toFixed(2)}%`
+              : "Unavailable"}
+          </strong>
+          <p>Available industry information</p>
+        </div>
       </section>
 
-      <section className="panel">
-        <h3>Industry distribution</h3>
-        <MarketBarList items={data.industries || []} />
+      <div className="market-scope-note">
+        <Activity size={19} />
+        <div>
+          <strong>Dataset-based market intelligence</strong>
+          <p>
+            {data.data_notes?.scope ||
+              "Statistics describe the processed jobs dataset, not the entire labor market."}
+          </p>
+        </div>
+      </div>
+
+      <div className="market-grid">
+
+        <section className="panel">
+          <h3>In-demand skills</h3>
+          <MarketBarList items={data.top_skills || []} />
+        </section>
+
+        <section className="panel">
+          <h3>Industry distribution</h3>
+
+          {industry && (
+            <div className="market-coverage-warning">
+              <strong>Limited industry metadata</strong>
+              <p>
+                Industry information is available for only{" "}
+                {Number(industry.available).toLocaleString()} of{" "}
+                {Number(data.total_jobs).toLocaleString()} jobs
+                {" "}({Number(industry.coverage_percentage).toFixed(2)}%).
+                Interpret this distribution accordingly.
+              </p>
+            </div>
+          )}
+
+          <MarketBarList items={data.industries || []} />
+        </section>
+
+        <section className="panel">
+          <h3>Top hiring locations</h3>
+
+          <MarketBarList
+            items={
+              data.top_locations ||
+              data.locations ||
+              data.top_cities ||
+              []
+            }
+          />
+
+          <p className="market-chart-note">
+            {data.data_notes?.locations ||
+              "Based on recorded city and country information."}
+          </p>
+        </section>
+
+        <section className="panel">
+          <h3>Country distribution</h3>
+          <MarketBarList items={data.countries || []} />
+        </section>
+
+        <section className="panel">
+          <h3>Work model distribution</h3>
+          <MarketBarList items={data.work_models || []} />
+        </section>
+
+        <section className="panel">
+          <h3>Employment types</h3>
+          <MarketBarList items={data.employment_types || []} />
+
+          <p className="market-chart-note">
+            {data.data_notes?.employment_types ||
+              "Jobs may have multiple employment categories."}
+          </p>
+        </section>
+
+      </div>
+
+      <section className="panel market-quality-panel">
+        <h3>Dataset metadata coverage</h3>
+
+        <p className="market-chart-note">
+          Percentage of job listings containing available
+          information for each metadata field.
+        </p>
+
+        <div className="market-quality-list">
+
+          {coverageFields.map(([key, label]) => {
+            const item = coverage[key];
+
+            if (!item) return null;
+
+            const percent = Math.max(
+              0,
+              Math.min(
+                100,
+                Number(item.coverage_percentage) || 0
+              )
+            );
+
+            const quality =
+              percent < 10
+                ? "low"
+                : percent < 80
+                  ? "medium"
+                  : "high";
+
+            return (
+              <div className="market-quality-item" key={key}>
+
+                <div className="market-quality-label">
+                  <strong>{label}</strong>
+                  <span>{percent.toFixed(2)}%</span>
+                </div>
+
+                <div className="market-quality-track">
+                  <div
+                    className={`market-quality-fill ${quality}`}
+                    style={{ width: `${percent}%` }}
+                  />
+                </div>
+
+                <p>
+                  {Number(item.available).toLocaleString()} available
+                  {" · "}
+                  {Number(item.missing).toLocaleString()} missing
+                </p>
+
+              </div>
+            );
+          })}
+
+        </div>
       </section>
 
-      <section className="panel">
-        <h3>Top hiring locations</h3>
-        <MarketBarList items={data.top_cities || []} />
-      </section>
-
-      <section className="panel">
-        <h3>Work model distribution</h3>
-        <MarketBarList items={data.work_models || []} />
-      </section>
-
-      <section className="panel">
-        <h3>Employment types</h3>
-        <MarketBarList items={data.employment_types || []} />
-      </section>
     </div>
   );
 }
@@ -1466,5 +1628,412 @@ function MarketBarList({ items = [] }) {
     </div>
   );
 }
+
+
+function HybridMetric({ label, value }) {
+  const available =
+    value != null && Number.isFinite(Number(value));
+
+  return (
+    <div className="hybrid-metric">
+      <span>{label}</span>
+      <strong>
+        {available
+          ? `${(Number(value) * 100).toFixed(1)}%`
+          : "Unavailable"}
+      </strong>
+    </div>
+  );
+}
+
+
+async function postAnalysis(path, payload, signal) {
+  const response = await fetch(`${API_URL}${path}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  const data = await response.json();
+
+  if (!response.ok || data.status !== "success") {
+    throw new Error(
+      typeof data.detail === "string"
+        ? data.detail
+        : "Analysis request failed."
+    );
+  }
+
+  return data;
+}
+
+
+function PersonalizedSkillAnalysis({
+  recommendations,
+  candidateSkills,
+  selectedJobId,
+  onSelectJob,
+  onFindJobs,
+}) {
+  const [gap, setGap] = useState(null);
+  const [learning, setLearning] = useState(null);
+
+  const [gapLoading, setGapLoading] = useState(false);
+  const [learningLoading, setLearningLoading] = useState(false);
+
+  const [gapError, setGapError] = useState("");
+  const [learningError, setLearningError] = useState("");
+
+  const [retry, setRetry] = useState(0);
+
+  const jobIds = useMemo(
+    () => recommendations.map((job) => job.job_id).filter(Boolean),
+    [recommendations]
+  );
+
+  // Fetch the exact selected job's skill gap.
+
+  useEffect(() => {
+    setGap(null);
+    setGapError("");
+
+    if (!selectedJobId || !jobIds.includes(selectedJobId)) {
+      setGapLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+
+    setGapLoading(true);
+
+    postAnalysis(
+      "/api/skill-gap",
+      {
+        candidate_skills: candidateSkills,
+        job_id: selectedJobId,
+      },
+      controller.signal
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setGap(data.analysis);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setGapError(err.message);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setGapLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+
+  }, [selectedJobId, candidateSkills, jobIds, retry]);
+
+
+  // Fetch learning priorities across all recommended jobs.
+
+  useEffect(() => {
+    setLearning(null);
+    setLearningError("");
+
+    if (!jobIds.length) {
+      setLearningLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+
+    setLearningLoading(true);
+
+    postAnalysis(
+      "/api/learning-recommendations",
+      {
+        candidate_skills: candidateSkills,
+        job_ids: jobIds,
+        top_n: 15,
+      },
+      controller.signal
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setLearning(data);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setLearningError(err.message);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLearningLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+
+  }, [jobIds, candidateSkills, retry]);
+
+
+  if (!jobIds.length) {
+    return (
+      <section className="panel">
+        <EmptyState
+          title="Discover your skill gaps"
+          description="Generate job recommendations first to receive personalized skill analysis and learning priorities."
+          buttonText="Find matching jobs"
+          onClick={onFindJobs}
+        />
+      </section>
+    );
+  }
+
+
+  return (
+    <div className="personalized-analysis">
+
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <h3>Personalized skill analysis</h3>
+            <p>
+              Based on the skills submitted in your latest job search.
+            </p>
+          </div>
+          <Brain size={22} />
+        </div>
+
+        <div className="skill-tags">
+          {candidateSkills.map((skill, index) => (
+            <span
+              className="skill-tag"
+              key={`${skill}-${index}`}
+            >
+              {skill}
+            </span>
+          ))}
+        </div>
+
+        <div className="analysis-job-selector">
+          <label htmlFor="analysis-job">
+            Select a recommended job
+          </label>
+
+          <select
+            id="analysis-job"
+            value={selectedJobId}
+            onChange={(event) => onSelectJob(event.target.value)}
+          >
+            {recommendations.map((job) => (
+              <option key={job.job_id} value={job.job_id}>
+                {job.title} - {job.company_name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </section>
+
+
+      {gapLoading && (
+        <section className="panel empty-state">
+          <RefreshCw size={25} className="spin" />
+          <p>Analyzing job requirements...</p>
+        </section>
+      )}
+
+      {gapError && (
+        <section className="panel">
+          <div className="error-banner">{gapError}</div>
+          <button
+            className="primary-button"
+            onClick={() => setRetry((value) => value + 1)}
+          >
+            Retry analysis
+          </button>
+        </section>
+      )}
+
+      {gap && !gapLoading && gap.job_id === selectedJobId && (
+        <>
+          <section className="panel">
+            <h3>{gap.job_title}</h3>
+            <p>{gap.company_name} | {gap.job_id}</p>
+
+            <div className="analysis-coverage">
+              <strong>
+                {(gap.skill_coverage * 100).toFixed(1)}%
+                {" "}required skill coverage
+              </strong>
+
+              <span>
+                {gap.skill_gap_percentage.toFixed(1)}% skill gap
+              </span>
+            </div>
+
+            <div className="analysis-coverage-track">
+              <div
+                style={{
+                  width: `${gap.skill_coverage * 100}%`,
+                }}
+              />
+            </div>
+          </section>
+
+          <div className="stats-grid">
+            <StatCard
+              icon={<BriefcaseBusiness />}
+              label="Required skills"
+              value={gap.required_skill_count}
+              note="Selected job requirements"
+            />
+
+            <StatCard
+              icon={<Target />}
+              label="Matched skills"
+              value={gap.matched_skill_count}
+              note="Skills you already possess"
+            />
+
+            <StatCard
+              icon={<Brain />}
+              label="Missing skills"
+              value={gap.missing_skill_count}
+              note="Skills to develop"
+            />
+          </div>
+
+          <div className="content-grid">
+            <section className="panel">
+              <h3>Skills you have</h3>
+              <div className="skill-tags">
+                {gap.possessed_skills.length
+                  ? gap.possessed_skills.map((skill) => (
+                      <span
+                        className="skill-tag"
+                        key={skill}
+                      >
+                        {skill}
+                      </span>
+                    ))
+                  : <p>No matching skills identified.</p>}
+              </div>
+            </section>
+
+            <section className="panel">
+              <h3>Skills to develop</h3>
+              <div className="skill-tags">
+                {gap.missing_skills.length
+                  ? gap.missing_skills.map((skill) => (
+                      <span
+                        className="skill-tag missing"
+                        key={skill}
+                      >
+                        {skill}
+                      </span>
+                    ))
+                  : <p>All identified requirements matched.</p>}
+              </div>
+            </section>
+          </div>
+        </>
+      )}
+
+
+      <section className="panel">
+        <div className="panel-heading">
+          <div>
+            <h3>Personalized learning recommendations</h3>
+            <p>
+              Missing skills ranked by frequency across your
+              recommended jobs.
+            </p>
+          </div>
+          <GraduationCap size={23} />
+        </div>
+
+        {learningLoading && (
+          <div className="empty-state">
+            <RefreshCw size={24} className="spin" />
+            <p>Generating learning priorities...</p>
+          </div>
+        )}
+
+        {learningError && (
+          <>
+            <div className="error-banner">{learningError}</div>
+            <button
+              className="primary-button"
+              onClick={() => setRetry((value) => value + 1)}
+            >
+              Retry learning recommendations
+            </button>
+          </>
+        )}
+
+        {learning && !learningLoading && (
+          <>
+            <p className="learning-summary">
+              {learning.jobs_analyzed} jobs analyzed
+              {" · "}
+              {learning.total} learning priorities
+            </p>
+
+            <div className="learning-priority-list">
+              {learning.learning_recommendations.map((item) => (
+                <div
+                  className="learning-priority-item"
+                  key={item.skill}
+                >
+                  <div className="learning-priority-heading">
+                    <strong>
+                      {item.priority}. {item.skill}
+                    </strong>
+                    <span>
+                      {Number(
+                        item.job_frequency_percentage
+                      ).toFixed(2)}%
+                    </span>
+                  </div>
+
+                  <div className="learning-frequency-track">
+                    <div
+                      style={{
+                        width: `${item.job_frequency_percentage}%`,
+                      }}
+                    />
+                  </div>
+
+                  <small>
+                    Required by {item.jobs_requiring_skill}
+                    {" of "}
+                    {learning.jobs_analyzed} analyzed jobs
+                  </small>
+                </div>
+              ))}
+            </div>
+
+            {!learning.total && (
+              <p>No additional missing skills identified.</p>
+            )}
+
+            <p className="muted-text">
+              Frequencies describe your personalized job results,
+              not the entire job market.
+            </p>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
 
 export default App;

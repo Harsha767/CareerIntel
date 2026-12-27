@@ -14,7 +14,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 
 JOB_FILE = (
-    ROOT / "data" / "processed" / "jobs" / "jobs_with_job_ids.csv"
+    ROOT / "data" / "processed" / "jobs" / "jobs_with_normalized_skills.csv"
 )
 
 OUTPUT_FILE = (
@@ -22,12 +22,13 @@ OUTPUT_FILE = (
     / "data"
     / "processed"
     / "evaluation"
-    / "evaluation_candidates_balanced.csv"
+    / "evaluation_candidates_december.csv"
 )
 
 RANDOM_SEED = 42
-TARGET_COUNT = 30
-DISTRACTOR_COUNT = 30
+TARGET_COUNT = 20
+MODERATE_COUNT = 20
+DISTRACTOR_COUNT = 20
 
 PROFILES = {
     "DS001": {
@@ -161,6 +162,10 @@ def main():
 
     jobs = pd.read_csv(JOB_FILE, low_memory=False)
 
+    jobs["job_id"] = [
+        f"job_{i+1:06d}" for i in range(len(jobs))
+    ]
+
     if "job_id" not in jobs.columns or "title" not in jobs.columns:
         raise ValueError("Source data must contain job_id and title.")
 
@@ -180,6 +185,16 @@ def main():
     jobs = jobs[
         jobs["job_id"].ne("") & jobs["title"].ne("")
     ].drop_duplicates(subset="job_id").copy()
+
+    jobs["_identity"] = (
+        jobs["title"].map(clean).str.casefold() + "|" +
+        jobs["company_name"].map(clean).str.casefold() + "|" +
+        jobs["job_text"].map(clean).str.casefold()
+    )
+
+    jobs = jobs.drop_duplicates(
+        subset="_identity"
+    ).copy()
 
     jobs["all_skills"] = jobs.apply(
         lambda row: (
@@ -235,7 +250,24 @@ def main():
 
         # Distractors are selected by weak title matches and skill overlap.
         # Their selection does not imply that they are irrelevant.
-        used_ids = set(targets["job_id"])
+        moderate_pool = target_pool[
+            ~target_pool["job_id"].isin(targets["job_id"])
+        ]
+
+        if len(moderate_pool) < MODERATE_COUNT:
+            raise ValueError(
+                f"Insufficient moderate candidates: {profile_id}"
+            )
+
+        moderate = moderate_pool.sample(
+            n=MODERATE_COUNT,
+            random_state=RANDOM_SEED
+        ).copy()
+
+        used_ids = (
+            set(targets["job_id"]) |
+            set(moderate["job_id"])
+        )
         remaining = scored[
             ~scored["job_id"].isin(used_ids)
         ].copy()
@@ -260,6 +292,9 @@ def main():
             (row, "target_role_candidate")
             for _, row in targets.iterrows()
         ] + [
+            (row, "moderate_candidate")
+            for _, row in moderate.iterrows()
+        ] + [
             (row, "distractor_candidate")
             for _, row in distractors.iterrows()
         ]
@@ -274,7 +309,18 @@ def main():
                     "job_title": row["title"],
                     "company_name": clean(row["company_name"]),
                     "job_text": clean(row["job_text"]),
-                    "job_skills": clean(row["normalized_skills"]),
+                    "job_skills": ", ".join(
+                        sorted(row["all_skills"])
+                    ),
+                    "experience_level": clean(
+                        row.get("experience_level")
+                    ),
+                    "minimum_qualifications": clean(
+                        row.get("minimum_qualifications")
+                    ),
+                    "years_experience_numeric": clean(
+                        row.get("years_experience_numeric")
+                    ),
                     "candidate_stratum": stratum,
                     "selection_score": int(row["selection_score"]),
                     "relevant": "",
@@ -284,6 +330,7 @@ def main():
 
         print(
             f"{profile_id}: {len(targets)} target-role candidates; "
+            f"{len(moderate)} moderate candidates; "
             f"{len(distractors)} distractor candidates"
         )
 
@@ -291,6 +338,21 @@ def main():
 
     if evaluation.empty:
         raise ValueError("No evaluation candidates were generated.")
+
+    assert len(evaluation) == len(PROFILES) * 60
+    assert not evaluation.duplicated(
+        ["user_id", "job_id"]
+    ).any()
+
+    assert evaluation.groupby(
+        "user_id"
+    ).size().eq(60).all()
+
+    assert evaluation.groupby(
+        ["user_id", "candidate_stratum"]
+    ).size().eq(20).all()
+
+    assert evaluation["relevant"].eq("").all()
 
     OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
     evaluation.to_csv(OUTPUT_FILE, index=False)

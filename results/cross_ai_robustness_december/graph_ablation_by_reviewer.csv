@@ -1,0 +1,9 @@
+reviewer,user_id,delta_precision_at_5,delta_precision_at_10,delta_recall_at_5,delta_recall_at_10,delta_ndcg_at_5,delta_ndcg_at_10,delta_mrr
+ChatGPT,DA001,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+ChatGPT,DS001,0.0,0.10000000000000009,0.0,0.0714285714285714,0.0,0.057287176412490926,0.0
+ChatGPT,ML001,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+ChatGPT,MACRO_AVERAGE,0.0,0.03333333333333336,0.0,0.023809523809523798,0.0,0.01909572547083031,0.0
+Second_AI,DA001,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+Second_AI,DS001,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+Second_AI,ML001,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+Second_AI,MACRO_AVERAGE,0.0,0.0,0.0,0.0,0.0,0.0,0.0

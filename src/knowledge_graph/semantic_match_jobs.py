@@ -280,8 +280,9 @@ def semantic_match(jobs, onet, model):
     return matches
 
 
+
 def save_results(matches):
-    """Save semantic matches and remaining unmatched jobs."""
+    """Save accepted semantic mappings and rejected jobs."""
 
     semantic_matches = matches[
         matches["semantic_match"]
@@ -290,6 +291,31 @@ def save_results(matches):
     still_unmatched = matches[
         ~matches["semantic_match"]
     ].copy()
+
+    semantic_matches["match_method"] = "semantic_title"
+    semantic_matches["onet_match_method"] = "semantic_title"
+
+    semantic_matches["match_score"] = (
+        semantic_matches["semantic_score"] * 100
+    )
+
+    still_unmatched["suggested_onet_soc_code"] = (
+        still_unmatched["onet_soc_code"]
+    )
+
+    still_unmatched["suggested_onet_occupation_title"] = (
+        still_unmatched["onet_occupation_title"]
+    )
+
+    still_unmatched["onet_soc_code"] = pd.NA
+    still_unmatched["onet_occupation_title"] = pd.NA
+
+    still_unmatched["match_method"] = "unmatched"
+    still_unmatched["onet_match_method"] = "unmatched"
+
+    still_unmatched["match_score"] = (
+        still_unmatched["semantic_score"] * 100
+    )
 
     semantic_matches.to_csv(
         SEMANTIC_OUTPUT,
@@ -302,7 +328,6 @@ def save_results(matches):
     )
 
     return semantic_matches, still_unmatched
-
 
 def print_results(
     matches,

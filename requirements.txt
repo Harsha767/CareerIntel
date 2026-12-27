@@ -1,16 +1,37 @@
+
+# Data processing and scientific computing
 pandas
 numpy
 scipy
+datasets
+
+# Machine learning and natural language processing
 scikit-learn
-matplotlib
-plotly
-jupyter
 sentence-transformers
 rank-bm25
 spacy
-mlflow
+rapidfuzz
+
+# Knowledge graph
 networkx
+
+# Backend API
+fastapi
+uvicorn
+pydantic
+
+# Visualization
+matplotlib
+plotly
+
+# Research and experimentation
+jupyter
+mlflow
 pyyaml
+
+# Testing and code quality
 pytest
 ruff
+
+# Legacy demonstration interface
 streamlit
