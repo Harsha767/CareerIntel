@@ -11,7 +11,6 @@ from __future__ import annotations
 import math
 import re
 
-
 EXPERIENCE_PATTERN = re.compile(
     r"\b(\d{1,2})"
     r"(?:\s*[-–—]\s*\d{1,2}|\s+to\s+\d{1,2})?"

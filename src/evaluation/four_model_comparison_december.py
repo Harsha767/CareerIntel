@@ -1,35 +1,32 @@
 
 """CareerIntel December four-model ranking evaluation."""
 
-from pathlib import Path
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from src.careerintel.eval.metrics import (
+    mrr,
+    ndcg_at_k,
+    precision_at_k,
+    recall_at_k,
+)
 from src.recommendation.semantic_recommender import (
+    GRAPH_WEIGHT,
     MODEL,
     SEMANTIC_WEIGHT,
     SKILL_WEIGHT,
     TFIDF_WEIGHT,
-    GRAPH_WEIGHT,
-    normalize_technical_skill,
-    load_jobs,
-    get_job_embeddings,
-    calculate_skill_matches,
     calculate_graph_skill_matches,
+    calculate_skill_matches,
+    get_job_embeddings,
+    load_jobs,
+    normalize_technical_skill,
 )
-
-from src.careerintel.eval.metrics import (
-    precision_at_k,
-    recall_at_k,
-    ndcg_at_k,
-    mrr,
-)
-
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -811,8 +808,10 @@ def main():
             "Only three candidate profiles",
             "Heuristically sampled candidate pool",
             "Limited knowledge graph coverage",
-            "Production search text does not explicitly "
-            "include full job descriptions",
+            (
+                "Production search text does not explicitly "
+                "include full job descriptions"
+            ),
             "Not an end-to-end production API evaluation",
         ],
     }

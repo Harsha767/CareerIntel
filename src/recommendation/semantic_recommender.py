@@ -21,18 +21,20 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
 from sentence_transformers import SentenceTransformer
-from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
 
 from src.recommendation.recommend_jobs import (
-    normalize_skill as normalize_technical_skill,
-    parse_skills as parse_technical_skills,
     filter_by_experience,
     filter_by_target_role,
 )
-
+from src.recommendation.recommend_jobs import (
+    normalize_skill as normalize_technical_skill,
+)
+from src.recommendation.recommend_jobs import (
+    parse_skills as parse_technical_skills,
+)
 
 # ============================================================
 # 1. PROJECT CONFIGURATION

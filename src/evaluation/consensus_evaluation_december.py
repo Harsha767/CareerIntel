@@ -14,24 +14,23 @@ Run from the project root:
 python -m src.evaluation.consensus_evaluation_december
 """
 
-from pathlib import Path
-import json
 import hashlib
+import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from src.evaluation.cross_ai_robustness_evaluation import (
-    validate_review,
-    evaluate_rankings,
-    calculate_ablation,
-    load_csv,
-    REVIEW_FIELDS,
     KEYS,
     METRICS,
     MODELS,
+    REVIEW_FIELDS,
+    calculate_ablation,
+    evaluate_rankings,
+    load_csv,
+    validate_review,
 )
-
 
 ROOT = Path(__file__).resolve().parents[2]
 

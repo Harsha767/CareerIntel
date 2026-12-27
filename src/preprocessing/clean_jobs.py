@@ -1,8 +1,8 @@
 
-from pathlib import Path
 import re
-import pandas as pd
+from pathlib import Path
 
+import pandas as pd
 
 # ============================================================
 # PATHS
@@ -310,17 +310,21 @@ def extract_title_from_description(description):
     text = str(description)
 
     patterns = [
-        r"(?:job title|position title|position|role)"
-        r"\s*[:\-–—]\s*([^\n.;|]{3,80})",
-
-        r"\bAs an?\s+"
-        r"([A-Z][A-Za-z0-9 .&()/+-]{2,65}?)"
-        r"(?=[,.;\n])",
-
-        r"\b(?:hiring|seeking|looking for)\s+"
-        r"(?:an?\s+)?"
-        r"([A-Z][A-Za-z0-9 .&()/+-]{2,65}?)"
-        r"(?=[,.;\n])",
+        (
+            r"(?:job title|position title|position|role)"
+            r"\s*[:\-–—]\s*([^\n.;|]{3,80})"
+        ),
+        (
+            r"\bAs an?\s+"
+            r"([A-Z][A-Za-z0-9 .&()/+-]{2,65}?)"
+            r"(?=[,.;\n])"
+        ),
+        (
+            r"\b(?:hiring|seeking|looking for)\s+"
+            r"(?:an?\s+)?"
+            r"([A-Z][A-Za-z0-9 .&()/+-]{2,65}?)"
+            r"(?=[,.;\n])"
+        ),
     ]
 
     for pattern in patterns:

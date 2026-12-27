@@ -9,7 +9,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-
 ROOT = Path(__file__).resolve().parents[2]
 
 ROBUSTNESS = ROOT / "results/cross_ai_robustness_december"

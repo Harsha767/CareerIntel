@@ -1,14 +1,12 @@
 
-from pathlib import Path
 import re
 import unicodedata
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
 from rapidfuzz import fuzz
 from sentence_transformers import SentenceTransformer
-
 
 # ============================================================
 # CONFIGURATION

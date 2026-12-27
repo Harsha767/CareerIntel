@@ -18,7 +18,6 @@ import pandas as pd
 
 from src.recommendation.recommend_jobs import normalize_skill
 
-
 # =========================================================
 # CONFIGURATION
 # =========================================================

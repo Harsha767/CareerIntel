@@ -1,19 +1,18 @@
 
 """Evaluate frozen CareerIntel rankings against two AI reviewers."""
 
-from pathlib import Path
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from src.careerintel.eval.metrics import (
+    mrr,
+    ndcg_at_k,
     precision_at_k,
     recall_at_k,
-    ndcg_at_k,
-    mrr,
 )
-
 
 ROOT = Path(__file__).resolve().parents[2]
 

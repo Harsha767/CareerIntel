@@ -26,7 +26,6 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 from src.recommendation.experience_analyzer import analyze_experience
 
-
 # =========================================================
 # 1. CONFIGURATION
 # =========================================================

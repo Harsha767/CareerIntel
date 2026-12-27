@@ -22,10 +22,9 @@ from pathlib import Path
 import pandas as pd
 
 from src.recommendation.skill_gap_analyzer import (
-    normalize_skill,
     get_required_skills,
+    normalize_skill,
 )
-
 
 # =========================================================
 # CONFIGURATION
