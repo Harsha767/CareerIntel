@@ -16,6 +16,18 @@ from backend.models.company_member import (
     CompanyMember,
     CompanyMemberRole,
 )
+from backend.models.job import (
+    EmploymentType,
+    Job,
+    JobExperienceLevel,
+    JobStatus,
+    SalaryPeriod,
+    WorkModel,
+)
+from backend.models.job_skill import (
+    JobSkill,
+    SkillRequirementType,
+)
 from backend.models.resume import (
     Resume,
     ResumeProcessingStatus,
@@ -31,12 +43,20 @@ __all__ = [
     "CompanyMemberRole",
     "CompanySize",
     "CompanyVerificationStatus",
+    "EmploymentType",
     "ExperienceLevel",
+    "Job",
+    "JobExperienceLevel",
+    "JobSkill",
+    "JobStatus",
     "Resume",
     "ResumeProcessingStatus",
+    "SalaryPeriod",
     "Skill",
     "SkillProficiency",
+    "SkillRequirementType",
     "SkillSource",
     "User",
     "UserRole",
+    "WorkModel",
 ]
