@@ -11,6 +11,7 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     false,
     func,
@@ -34,6 +35,11 @@ class Resume(Base):
     __tablename__ = "resumes"
 
     __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "candidate_id",
+            name="uq_resumes_id_candidate_id",
+        ),
         CheckConstraint(
             "length(trim(title)) > 0",
             name="ck_resumes_title_not_empty",

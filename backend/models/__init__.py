@@ -1,3 +1,10 @@
+from backend.models.application import (
+    Application,
+    ApplicationStatus,
+)
+from backend.models.application_status_history import (
+    ApplicationStatusHistory,
+)
 from backend.models.candidate_profile import (
     CandidateProfile,
     ExperienceLevel,
@@ -36,6 +43,9 @@ from backend.models.skill import Skill
 from backend.models.user import User, UserRole
 
 __all__ = [
+    "Application",
+    "ApplicationStatus",
+    "ApplicationStatusHistory",
     "CandidateProfile",
     "CandidateSkill",
     "Company",
