@@ -42,6 +42,8 @@ pyyaml
 # Testing and code quality
 pytest
 ruff
+httpx>=0.28,<1.0
+httpx2
 
 # Legacy demonstration interface
 streamlit
